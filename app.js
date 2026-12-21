@@ -22,20 +22,20 @@ const toMin = s => { const [h, m] = String(s || '0:0').split(':').map(Number); r
 
 function defaults() {
   return {
-    v: 1,
+    v: 2,
     settings: {
       name: '', depart: '08:40', start: '07:40', days: [1, 2, 3, 4, 5],
       voice: true, awake: true, loc: { name: '서울', lat: 37.5665, lon: 126.978 },
       rewardGoal: 10, rewardName: '주말에 놀이터 가기'
     },
     tasks: [
+      { id: 'teeth', emoji: '🪥', name: '양치하기', timer: 2 },
       { id: 'potty', emoji: '🚽', name: '쉬하기', timer: 0 },
       { id: 'wash', emoji: '🧼', name: '세수하기', timer: 0 },
       { id: 'dress', emoji: '👕', name: '옷 갈아입기', timer: 0 },
       { id: 'hair', emoji: '🎀', name: '머리 묶기', timer: 0 },
       { id: 'eat', emoji: '🍚', name: '밥 먹기', timer: 20 },
-      { id: 'med', emoji: '💊', name: '약 먹기', timer: 0 },
-      { id: 'teeth', emoji: '🪥', name: '양치하기', timer: 2 }
+      { id: 'med', emoji: '💊', name: '약 먹기', timer: 0 }
     ],
     pack: { 0: '', 1: '', 2: '', 3: '', 4: '', 5: '', 6: '' },
     stars: 0,        // 보상에 쓸 수 있는 스티커 수
@@ -50,8 +50,10 @@ function load() {
   try {
     const raw = JSON.parse(localStorage.getItem(KEY) || 'null');
     if (!raw || typeof raw !== 'object') return base;
+    // 첫 버전의 기본 순서(양치가 맨 끝)를 그대로 쓰던 기기는 양치를 맨 앞으로 옮긴다.
+    if (raw.v !== 2 && Array.isArray(raw.tasks) && raw.tasks.map(t => t.id).join() === 'potty,wash,dress,hair,eat,med,teeth') raw.tasks.unshift(raw.tasks.pop());
     return {
-      v: 1,
+      v: 2,
       settings: Object.assign(base.settings, raw.settings || {}),
       tasks: Array.isArray(raw.tasks) ? raw.tasks : base.tasks,
       pack: Object.assign(base.pack, raw.pack || {}),
