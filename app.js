@@ -22,9 +22,9 @@ const toMin = s => { const [h, m] = String(s || '0:0').split(':').map(Number); r
 
 function defaults() {
   return {
-    v: 2,
+    v: 3,
     settings: {
-      name: '', depart: '08:40', start: '07:40', days: [1, 2, 3, 4, 5],
+      name: '', depart: '09:00', start: '07:40', days: [1, 2, 3, 4, 5],
       voice: true, awake: true, loc: { name: '서울', lat: 37.5665, lon: 126.978 },
       rewardGoal: 10, rewardName: '주말에 놀이터 가기'
     },
@@ -52,8 +52,9 @@ function load() {
     if (!raw || typeof raw !== 'object') return base;
     // 첫 버전의 기본 순서(양치가 맨 끝)를 그대로 쓰던 기기는 양치를 맨 앞으로 옮긴다.
     if (raw.v !== 2 && Array.isArray(raw.tasks) && raw.tasks.map(t => t.id).join() === 'potty,wash,dress,hair,eat,med,teeth') raw.tasks.unshift(raw.tasks.pop());
+    if ((raw.v || 1) < 3 && raw.settings && raw.settings.depart === '08:40') raw.settings.depart = '09:00';
     return {
-      v: 2,
+      v: 3,
       settings: Object.assign(base.settings, raw.settings || {}),
       tasks: Array.isArray(raw.tasks) ? raw.tasks : base.tasks,
       pack: Object.assign(base.pack, raw.pack || {}),
@@ -112,7 +113,7 @@ function markDone(id) {
       state.stickers.push({ d: today, e: l.sticker, gold: left >= 0 });
     }
     save(); renderKid(); celebrate(true); pulseTree();
-    say(`와, 다 했어요! 스티커를 받았어요. ${left > 0 ? `출발까지 ${left}분 남았어요.` : '이제 유치원에 가요!'}`);
+    say(`와, 다 했어요! 스티커를 받았어요. ${left > 0 ? `${left}분이나 남았어요.` : '이제 유치원에 가요!'}`);
   } else {
     save(); renderKid(); celebrate(false); pulseTree();
     const next = currentTask();
@@ -130,7 +131,7 @@ function wakeUp() {
   l.wokeAt = hm(now); lastMark = now.getTime();
   save(); renderKid(); celebrate(false);
   const first = currentTask();
-  say(`${state.settings.name ? state.settings.name + ', ' : ''}좋은 아침! ${first ? `첫 번째는 ${first.name}!` : ''}`);
+  say(`${state.settings.name ? state.settings.name + ', ' : ''}좋은 아침! 타이머 시작! ${first ? `첫 번째는 ${first.name}!` : ''}`);
 }
 const started = () => { const l = dayLog(); return !!l.wokeAt || Object.keys(l.done).length > 0; };
 
@@ -307,6 +308,15 @@ function renderKid() {
   $('#dateText').textContent = `${now.getMonth() + 1}월 ${now.getDate()}일 ${DOW[now.getDay()]}요일`;
   $('#helloText').textContent = s.name ? `${s.name}, 좋은 아침!` : '좋은 아침!';
 
+  const mon = new Date(now.getFullYear(), now.getMonth(), now.getDate() - ((now.getDay() + 6) % 7));
+  $('#weekStrip').innerHTML = [0, 1, 2, 3, 4].map(i => {
+    const d = new Date(mon.getFullYear(), mon.getMonth(), mon.getDate() + i), k = dateKey(d), wl = state.log[k] || {};
+    const stk = state.stickers.find(x => x.d === k);
+    const part = !wl.sticker && Object.keys(wl.done || {}).length > 0;
+    return `<div class="wd ${k === today ? 'today' : ''} ${stk && stk.gold ? 'gold' : ''} ${wl.sticker ? 'got' : ''}" aria-label="${DOW[d.getDay()]}요일${wl.sticker ? ' 스티커 받음' : ''}">
+      <b>${DOW[d.getDay()]}</b><span>${wl.sticker ? esc(wl.sticker) : part ? '🌱' : ''}</span></div>`;
+  }).join('');
+
   const cur = currentTask(), n = doneCount(), total = state.tasks.length;
   const hero = $('#hero');
   hero.classList.toggle('finished', allDone());
@@ -382,28 +392,32 @@ function tick() {
 
   const s = state.settings, cd = $('#countdown');
   const nowMin = now.getHours() * 60 + now.getMinutes() + now.getSeconds() / 60;
-  const st = toMin(s.start), dp = toMin(s.depart);
+  const dp = toMin(s.depart), l = dayLog();
   const left = Math.ceil(dp - nowMin);
-  let label, sub = `준비 시작 ${s.start} · 출발 ${s.depart}`, stt = 'ok', pct = 0;
-  if (!isSchoolDay(now)) { label = '오늘은 유치원 쉬는 날'; sub = '연습 삼아 해 볼 수 있어요'; stt = 'rest'; }
-  else if (allDone()) {
-    const l = dayLog(); const margin = toMin(l.depart || s.depart) - toMin(l.finishedAt || hm(now));
-    label = margin >= 0 ? `준비 끝! ${margin}분 여유 있게 마쳤어요` : `준비 끝! 출발 시각보다 ${-margin}분 늦었어요`;
+  const secs = Math.max(0, Math.round((dp - nowMin) * 60));
+  const clockLeft = secs >= 3600 ? `${Math.floor(secs / 3600)}:${pad(Math.floor(secs % 3600 / 60))}:${pad(secs % 60)}` : `${Math.floor(secs / 60)}:${pad(secs % 60)}`;
+  let label, sub = `${s.depart}까지 준비 끝내기`, stt = 'ok', pct = 0;
+  if (allDone()) {
+    const margin = toMin(l.depart || s.depart) - toMin(l.finishedAt || hm(now));
+    label = margin >= 0 ? `준비 끝! ${margin}분 남기고 마쳤어요` : `준비 끝! ${s.depart}보다 ${-margin}분 늦었어요`;
     stt = 'done'; pct = 100;
   }
-  else if (nowMin < st) {
-    const wait = Math.ceil(st - nowMin);
-    label = wait > 180 ? `유치원 출발은 ${s.depart}` : `준비 시작까지 ${wait}분`;
+  else if (!started()) {
+    if (!isSchoolDay(now)) { label = '오늘은 유치원 쉬는 날'; sub = '연습 삼아 해 볼 수 있어요'; stt = 'rest'; }
+    else if (left > 0) label = `일어났어요를 누르면 ${s.depart}까지 타이머 시작!`;
+    else { label = `${s.depart}이 지났어요`; stt = 'late'; pct = 100; }
   }
   else if (left > 0) {
-    label = `유치원 출발까지 ${left}분`; pct = ((nowMin - st) / Math.max(1, dp - st)) * 100;
+    const from = l.wokeAt ? toMin(l.wokeAt) : toMin(s.start);
+    label = `⏱ ${clockLeft} 남았어요`; sub = `${l.wokeAt ? l.wokeAt + ' 기상 · ' : ''}${s.depart}까지`;
+    pct = ((nowMin - from) / Math.max(1, dp - from)) * 100;
     if (left <= 10) stt = 'warn';
-    if (left === 10 && !announced.t10) { announced.t10 = 1; say('출발까지 10분 남았어요.'); }
-    if (left === 5 && !announced.t5) { announced.t5 = 1; say('출발까지 5분 남았어요. 조금만 서둘러요.'); }
+    if (left === 10 && !announced.t10) { announced.t10 = 1; say('10분 남았어요.'); }
+    if (left === 5 && !announced.t5) { announced.t5 = 1; say('5분 남았어요. 조금만 서둘러요.'); }
   }
   else {
-    label = '출발할 시간이에요!'; stt = 'late'; pct = 100;
-    if (!announced.t0 && nowMin - dp < 1) { announced.t0 = 1; say('출발할 시간이에요!'); }
+    label = '시간이 다 됐어요!'; sub = `${s.depart}까지`; stt = 'late'; pct = 100;
+    if (!announced.t0 && nowMin - dp < 1) { announced.t0 = 1; say('시간이 다 됐어요!'); }
   }
   cd.dataset.state = stt;
   $('#cdLabel').textContent = label;
@@ -600,8 +614,7 @@ function renderSettings() {
       <p class="note">모든 내용은 이 기기 안에만 저장됩니다. 서버로 보내는 것은 날씨 조회에 쓰는 지역 좌표뿐입니다.</p>
       <div class="form-grid">
         <label class="field">아이 이름(부르는 말)<input id="setName" type="text" data-k="name" value="${esc(s.name)}" placeholder="예: 하늘아" autocomplete="off"></label>
-        <label class="field">준비 시작 시각<input id="setStart" type="time" data-k="start" value="${esc(s.start)}"></label>
-        <label class="field">집에서 출발하는 시각<input id="setDepart" type="time" data-k="depart" value="${esc(s.depart)}"></label>
+        <label class="field">준비를 끝낼 시각 (타이머가 끝나는 시각)<input id="setDepart" type="time" data-k="depart" value="${esc(s.depart)}"></label>
         <label class="field">날씨 지역<select id="setCity">${cityOpts}</select></label>
       </div>
       <div class="btn-row" style="margin-top:12px"><button class="btn ghost" id="useGeo" type="button">지금 위치로 날씨 보기</button></div>

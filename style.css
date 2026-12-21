@@ -144,6 +144,18 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline: 3px s
   background: var(--ink); color: #fff; padding: 12px 22px; border-radius: 999px; font-weight: 600; z-index: 40; max-width: 90vw;
 }
 
+/* ───────── 맨 위 월~금 띠 ───────── */
+.week { display: flex; gap: 8px; }
+.wd { width: 54px; border-radius: 16px; background: rgba(255,255,255,.6); padding: 4px 0 6px; text-align: center; border: 3px solid transparent; }
+.wd b { display: block; font-family: var(--display); font-weight: 400; font-size: 16px; color: var(--ink-soft); }
+.wd span { display: block; height: 30px; font-size: 26px; line-height: 30px; }
+.wd.got { background: #fff; }
+.wd.gold { border-color: var(--sun); }
+.wd.today { background: #fff; border-color: var(--ink); }
+.wd.today.gold { border-color: var(--sun); box-shadow: 0 0 0 3px var(--ink); }
+.wd.today b { color: var(--ink); }
+.cd-label { font-variant-numeric: tabular-nums; }
+
 /* ───────── 나무·스티커·움직임 ───────── */
 .tree-row { display: flex; align-items: center; gap: 12px; }
 .tree-svg { width: 104px; height: auto; flex: none; }
