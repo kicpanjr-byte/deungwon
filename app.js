@@ -22,7 +22,7 @@ const toMin = s => { const [h, m] = String(s || '0:0').split(':').map(Number); r
 
 function defaults() {
   return {
-    v: 4,
+    v: 5,
     settings: {
       name: '', depart: '09:00', start: '07:40', days: [1, 2, 3, 4, 5],
       voice: true, awake: true, loc: { name: '서울', lat: 37.5665, lon: 126.978 },
@@ -60,8 +60,13 @@ function load() {
         Object.values(raw.log || {}).forEach(l => { if (l && l.done && old.every(id => l.done[id])) l.done.washup = l.done.wash; });
       }
     }
+    // 기상 버튼 없이 진행된 오늘 기록은 한 번 비워, 일어났어요부터 다시 시작하게 한다.
+    if ((raw.v || 1) < 5 && raw.log) {
+      const tl = raw.log[dateKey(new Date())];
+      if (tl) { raw.water = Math.max(0, (Number(raw.water) || 0) - Object.keys(tl.done || {}).length); tl.done = {}; tl.dur = {}; delete tl.finishedAt; delete tl.wokeAt; }
+    }
     return {
-      v: 4,
+      v: 5,
       settings: Object.assign(base.settings, raw.settings || {}),
       tasks: Array.isArray(raw.tasks) ? raw.tasks : base.tasks,
       pack: Object.assign(base.pack, raw.pack || {}),
@@ -74,6 +79,7 @@ function load() {
 }
 let state = load();
 function save() { try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) { toast('저장하지 못했어요. 사파리 개인정보 보호 모드인지 확인해 주세요.'); } }
+save();   // 버전 변환 결과를 바로 저장해 다음에 열 때 또 변환되지 않게 한다
 
 /* ───────── 오늘 기록 ───────── */
 let today = dateKey(new Date());
@@ -140,7 +146,7 @@ function wakeUp() {
   const first = currentTask();
   say(`${state.settings.name ? state.settings.name + ', ' : ''}좋은 아침! 타이머 시작! ${first ? `첫 번째는 ${first.name}!` : ''}`);
 }
-const started = () => { const l = dayLog(); return !!l.wokeAt || Object.keys(l.done).length > 0; };
+const started = () => !!dayLog().wokeAt;   // '일어났어요'를 눌러야만 시작된다
 
 /* ───────── 나무와 스티커 ───────── */
 const STICKERS = ['🦁', '🐰', '🐻', '🐼', '🦊', '🐧', '🐳', '🦄', '🦖', '🐙', '🦋', '🐞', '🚀', '🌈', '🍓', '🍩', '🎈', '🚂', '🐥', '🐸', '🐨', '🐯', '🦒', '🐬'];
@@ -460,7 +466,7 @@ $('#tiles').addEventListener('click', e => {
   const b = e.target.closest('.tile'); if (!b) return;
   const id = b.dataset.id, t = state.tasks.find(x => x.id === id); if (!t) return;
   keepAwake();
-  if (!started()) { const l = dayLog(true); l.wokeAt = hm(new Date()); lastMark = Date.now(); save(); }
+  if (!started()) { toast('먼저 해님 버튼 "일어났어요!"를 눌러요'); say('먼저 일어났어요 버튼을 눌러요!'); return; }
   if (isDone(id)) { undo(id); toast(`'${t.name}'을(를) 다시 할 일로 돌렸어요`); }
   else { focusId = id; taskTimer = null; renderKid(); say(`${t.name}!`); }
 });
