@@ -188,6 +188,9 @@ button.stars { padding: 0; text-align: left; }
 .stk span { font-size: 40px; line-height: 1.1; }
 .stk small { font-size: 11px; font-weight: 700; color: var(--ink-soft); text-align: center; line-height: 1.2; padding: 0 6px; }
 .stk.gold { border-color: var(--sun); box-shadow: 0 0 0 4px #fff2c2; }
+.stk.shiny, .prize.shiny { background: conic-gradient(from 20deg, #ffe3ec, #fff6c9, #d9f7e4, #d8ecff, #eadcff, #ffe3ec); position: relative; }
+.stk.shiny::after, .prize.shiny::after { content: '✨'; position: absolute; top: 2%; right: 2%; font-size: .45em; }
+.stk.shiny::after { font-size: 18px; top: 0; right: 0; }
 .stk.empty { border-style: dashed; background: transparent; }
 .stk.empty span { color: #c5d0de; font-family: var(--display); }
 
