@@ -22,18 +22,18 @@ const toMin = s => { const [h, m] = String(s || '0:0').split(':').map(Number); r
 
 function defaults() {
   return {
-    v: 6,
+    v: 7,
     settings: {
       name: '', depart: '09:00', start: '07:40', days: [1, 2, 3, 4, 5],
       voice: true, awake: true, loc: { name: '서울', lat: 37.5665, lon: 126.978 },
-      rewardGoal: 10, rewardName: '마이쮸 먹기'
+      rewardGoal: 10, rewardName: '마이쮸 먹기', med: false, voiceStyle: 'cute', voiceName: ''
     },
     tasks: [
       { id: 'washup', emoji: '🚽🧼🪥', name: '쉬·세수·양치', timer: 0 },
       { id: 'dress', emoji: '👕', name: '옷 갈아입기', timer: 0 },
-      { id: 'hair', emoji: '🎀', name: '머리 묶기', timer: 0 },
       { id: 'eat', emoji: '🍚', name: '밥 먹기', timer: 20 },
-      { id: 'med', emoji: '💊', name: '약 먹기', timer: 0 }
+      { id: 'hair', emoji: '🎀', name: '머리 묶기', timer: 0 },
+      { id: 'socks', emoji: '🧦', name: '양말 신기', timer: 0 }
     ],
     pack: { 0: '', 1: '', 2: '', 3: '', 4: '', 5: '', 6: '' },
     stars: 0,        // 보상에 쓸 수 있는 스티커 수
@@ -67,8 +67,14 @@ function load() {
     }
     // 보상 기본값을 그대로 쓰던 기기는 마이쮸 먹기(스티커 10장)로 바꾼다.
     if ((raw.v || 1) < 6 && raw.settings && (!raw.settings.rewardName || raw.settings.rewardName === '주말에 놀이터 가기')) { raw.settings.rewardName = '마이쮸 먹기'; raw.settings.rewardGoal = 10; }
+    // 새 순서(쉬·세수·양치 → 옷 → 밥 → 머리 → 양말)로 바꾸고, 약 먹기는 목록에서 빼서 설정의 선택 항목으로 옮긴다.
+    if ((raw.v || 1) < 7 && Array.isArray(raw.tasks)) {
+      raw.tasks = raw.tasks.filter(t => t.id !== 'med');
+      if (raw.tasks.map(t => t.id).join() === 'washup,dress,hair,eat') raw.tasks = base.tasks;
+      raw.settings = raw.settings || {}; raw.settings.med = false;
+    }
     return {
-      v: 6,
+      v: 7,
       settings: Object.assign(base.settings, raw.settings || {}),
       tasks: Array.isArray(raw.tasks) ? raw.tasks : base.tasks,
       pack: Object.assign(base.pack, raw.pack || {}),
@@ -92,15 +98,21 @@ let announced = {};          // 음성 안내 중복 방지
 
 function dayLog(create) {
   let l = state.log[today];
-  if (!l && create) l = state.log[today] = { done: {}, dur: {}, total: state.tasks.length, depart: state.settings.depart };
+  if (!l && create) l = state.log[today] = { done: {}, dur: {}, total: activeTasks().length, depart: state.settings.depart };
   return l || { done: {}, dur: {} };
 }
+const MED_TASK = { id: 'med', emoji: '💊', name: '약 먹기', timer: 0 };
+function activeTasks() {
+  const list = state.tasks.slice();
+  if (state.settings.med) { const i = list.findIndex(t => t.id === 'eat'); list.splice(i < 0 ? list.length : i + 1, 0, MED_TASK); }
+  return list;
+}
 const isDone = id => !!dayLog().done[id];
-const doneCount = () => state.tasks.filter(t => isDone(t.id)).length;
-const allDone = () => state.tasks.length > 0 && doneCount() === state.tasks.length;
+const doneCount = () => activeTasks().filter(t => isDone(t.id)).length;
+const allDone = () => activeTasks().length > 0 && doneCount() === activeTasks().length;
 function currentTask() {
-  const f = state.tasks.find(t => t.id === focusId && !isDone(t.id));
-  return f || state.tasks.find(t => !isDone(t.id)) || null;
+  const f = activeTasks().find(t => t.id === focusId && !isDone(t.id));
+  return f || activeTasks().find(t => !isDone(t.id)) || null;
 }
 const isSchoolDay = d => state.settings.days.includes(d.getDay());
 
@@ -110,7 +122,7 @@ function markDone(id) {
   l.done[id] = `${hm(now)}:${pad(now.getSeconds())}`;
   if (lastMark && now - lastMark < 60 * 60000) l.dur[id] = Math.round((now - lastMark) / 1000);
   lastMark = now.getTime();
-  l.total = state.tasks.length;
+  l.total = activeTasks().length;
   l.depart = state.settings.depart;
   focusId = null;
   if (taskTimer && taskTimer.id === id) taskTimer = null;
@@ -214,19 +226,30 @@ function renderAlbum() {
 
 /* ───────── 음성·소리 ───────── */
 let koVoice = null;
-function pickVoice() {
-  if (!('speechSynthesis' in window)) return;
-  const vs = speechSynthesis.getVoices();
-  koVoice = vs.find(v => /ko[-_]KR/i.test(v.lang) && /Yuna|유나|Sora|소라/i.test(v.name)) || vs.find(v => /^ko/i.test(v.lang)) || null;
+const VOICE_STYLES = {
+  cute:   { label: '귀여운 캐릭터 목소리 (아주 높게)', pitch: 2.0, rate: 1.08 },
+  kid:    { label: '아이 같은 목소리 (높게)', pitch: 1.6, rate: 1.0 },
+  normal: { label: '보통 목소리', pitch: 1.1, rate: 0.95 }
+};
+function koVoices() {
+  if (!('speechSynthesis' in window)) return [];
+  return speechSynthesis.getVoices().filter(v => /^ko/i.test(v.lang));
 }
-if ('speechSynthesis' in window) { pickVoice(); speechSynthesis.onvoiceschanged = pickVoice; }
-function say(text) {
-  if (!state.settings.voice || !('speechSynthesis' in window)) return;
+// 향상됨·프리미엄 음성이 덜 기계적이라 먼저 고른다.
+const voiceScore = v => (/premium|프리미엄/i.test(v.name) ? 30 : 0) + (/enhanced|향상/i.test(v.name) ? 20 : 0) + (/Yuna|유나/i.test(v.name) ? 5 : 0) + (v.localService ? 1 : 0);
+function pickVoice() {
+  const vs = koVoices();
+  koVoice = vs.find(v => v.name === state.settings.voiceName) || vs.slice().sort((x, y) => voiceScore(y) - voiceScore(x))[0] || null;
+}
+if ('speechSynthesis' in window) { pickVoice(); speechSynthesis.onvoiceschanged = () => { pickVoice(); if (!$('#pSettings').hidden) renderVoiceSelect(); }; }
+function say(text, force) {
+  if ((!state.settings.voice && !force) || !('speechSynthesis' in window)) return;
   try {
     speechSynthesis.cancel();
+    const st = VOICE_STYLES[state.settings.voiceStyle] || VOICE_STYLES.cute;
     const u = new SpeechSynthesisUtterance(text);
     u.lang = 'ko-KR'; if (koVoice) u.voice = koVoice;
-    u.rate = 0.95; u.pitch = 1.15;
+    u.rate = st.rate; u.pitch = st.pitch;
     speechSynthesis.speak(u);
   } catch (e) { /* 음성이 없는 기기 */ }
 }
@@ -353,7 +376,7 @@ function renderKid() {
       <b>${DOW[d.getDay()]}</b><span>${wl.sticker ? esc(plain(wl.sticker)) : part ? '🌱' : ''}</span></div>`;
   }).join('');
 
-  const cur = currentTask(), n = doneCount(), total = state.tasks.length;
+  const cur = currentTask(), n = doneCount(), total = activeTasks().length;
   const hero = $('#hero');
   hero.classList.toggle('finished', allDone());
   if (!total) {
@@ -371,7 +394,7 @@ function renderKid() {
       <p>일어났으면 해님 버튼을 눌러요</p>
       <button class="done-btn wake-btn" data-act="wake" type="button">☀️ 일어났어요!</button>`;
   } else {
-    const idx = state.tasks.indexOf(cur) + 1;
+    const idx = activeTasks().indexOf(cur) + 1;
     const pack = packToday();
     const isBag = /가방/.test(cur.name) && pack.length;
     hero.innerHTML = `<div class="hero-step">${idx}번째 · ${n} / ${total} 했어요</div>
@@ -385,7 +408,7 @@ function renderKid() {
       <button class="done-btn" data-act="done" type="button">다 했어요!</button>`;
   }
 
-  $('#tiles').innerHTML = state.tasks.map(t =>
+  $('#tiles').innerHTML = activeTasks().map(t =>
     `<button type="button" class="tile ${isDone(t.id) ? 'done' : ''} ${cur && cur.id === t.id ? 'now' : ''}" data-id="${esc(t.id)}" aria-pressed="${isDone(t.id)}">
       <span class="t-emoji">${esc(t.emoji)}</span><span class="t-name">${esc(t.name)}</span></button>`).join('');
   const pct = total ? (n / total) * 100 : 0;
@@ -488,7 +511,7 @@ $('#closeAlbum').addEventListener('click', () => { $('#album').hidden = true; })
 $('#starCard').addEventListener('click', e => { if (e.target.closest('#openAlbum')) openAlbum(); });
 $('#tiles').addEventListener('click', e => {
   const b = e.target.closest('.tile'); if (!b) return;
-  const id = b.dataset.id, t = state.tasks.find(x => x.id === id); if (!t) return;
+  const id = b.dataset.id, t = activeTasks().find(x => x.id === id); if (!t) return;
   keepAwake();
   if (!started()) { toast('먼저 해님 버튼 "일어났어요!"를 눌러요'); say('먼저 일어났어요 버튼을 눌러요!'); return; }
   if (isDone(id)) { undo(id); toast(`'${t.name}'을(를) 다시 할 일로 돌렸어요`); }
@@ -538,7 +561,7 @@ function showTab(tab) {
 /* ───────── 기록(대시보드) ───────── */
 function dayStatus(key, d) {
   const l = state.log[key];
-  const total = l ? (l.total || state.tasks.length) : 0;
+  const total = l ? (l.total || activeTasks().length) : 0;
   const cnt = l ? Object.keys(l.done || {}).length : 0;
   if (l && l.finishedAt) {
     const margin = toMin(l.depart || state.settings.depart) - toMin(l.finishedAt);
@@ -584,7 +607,7 @@ function renderRecords() {
 
   // 할 일별
   const logs = Object.values(state.log).filter(l => l && Object.keys(l.done || {}).length);
-  const rows = state.tasks.map(t => {
+  const rows = activeTasks().map(t => {
     const durs = logs.map(l => l.dur && l.dur[t.id]).filter(v => v > 0);
     const done = logs.filter(l => l.done[t.id]).length;
     return { t, avg: durs.length ? durs.reduce((a, b) => a + b, 0) / durs.length : null, n: durs.length, rate: logs.length ? Math.round(done / logs.length * 100) : null };
@@ -664,11 +687,21 @@ function renderSettings() {
       </div>
     </div>
 
+    <div class="panel"><h3>목소리</h3>
+      <p class="note">'향상됨'이나 '프리미엄'이 붙은 음성이 훨씬 자연스럽습니다. 목록에 없으면 아이패드 설정 → 손쉬운 사용 → 읽기 및 말하기 → 음성 → 한국어에서 '유나(향상됨)' 같은 음성을 내려받은 뒤 이 화면을 다시 여세요.</p>
+      <div class="form-grid">
+        <label class="field">말투<select id="setVoiceStyle">${Object.entries(VOICE_STYLES).map(([k, v]) => `<option value="${k}" ${s.voiceStyle === k ? 'selected' : ''}>${v.label}</option>`).join('')}</select></label>
+        <label class="field">음성<select id="setVoiceName"></select></label>
+      </div>
+      <div class="btn-row" style="margin-top:12px"><button class="btn" id="testVoice" type="button">🔊 들어 보기</button></div>
+    </div>
+
     <div class="panel"><h3>할 일</h3>
       <p class="note">위에서부터 순서대로 아이에게 보여 줍니다. 타이머는 분 단위이고 0이면 버튼이 나오지 않습니다.</p>
       <div class="col-head"><span>그림</span><span>이름</span><span>타이머(분)</span><span></span></div>
       <div id="taskList"></div>
       <div class="btn-row"><button class="btn" id="addTask" type="button">할 일 추가</button></div>
+      <label class="switch" style="margin-top:12px"><input id="setMed" type="checkbox" data-kb="med" ${s.med ? 'checked' : ''}>💊 약 먹기 넣기 (켜면 '밥 먹기' 다음에 나옵니다. 약 먹는 기간에만 켜 두세요)</label>
     </div>
 
     <div class="panel"><h3>요일별 가방 준비물</h3>
@@ -699,6 +732,13 @@ function renderSettings() {
       </div>
     </div>`;
   renderTaskList();
+  renderVoiceSelect();
+}
+function renderVoiceSelect() {
+  const sel = $('#setVoiceName'); if (!sel) return;
+  const vs = koVoices().sort((x, y) => voiceScore(y) - voiceScore(x));
+  sel.innerHTML = vs.length ? vs.map(v => `<option value="${esc(v.name)}" ${koVoice && koVoice.name === v.name ? 'selected' : ''}>${esc(v.name)}</option>`).join('')
+    : '<option value="">한국어 음성이 없어요</option>';
 }
 function renderTaskList() {
   $('#taskList').innerHTML = state.tasks.map((t, i) => `<div class="task-row" data-id="${esc(t.id)}">
@@ -723,6 +763,8 @@ ps.addEventListener('input', e => {
     const t = state.tasks.find(x => x.id === el.closest('.task-row').dataset.id); if (!t) return;
     t[el.dataset.f] = el.dataset.f === 'timer' ? Math.max(0, Math.min(60, Number(el.value) || 0)) : el.value;
   }
+  else if (el.id === 'setVoiceStyle') { state.settings.voiceStyle = el.value; save(); say('안녕! 오늘도 같이 준비해 보자!', true); return; }
+  else if (el.id === 'setVoiceName') { state.settings.voiceName = el.value; pickVoice(); save(); say('안녕! 오늘도 같이 준비해 보자!', true); return; }
   else if (el.id === 'setCity') {
     const c = CITIES.find(x => x[0] === el.value); if (c) { s.loc = { name: c[0], lat: c[1], lon: c[2] }; fetchWeather(true); }
   }
@@ -740,6 +782,7 @@ ps.addEventListener('click', e => {
     save(); renderTaskList(); return;
   }
   switch (b.id) {
+    case 'testVoice': say(`${state.settings.name ? state.settings.name + ', ' : ''}좋은 아침! 쉬하고 세수하고 양치하자!`, true); break;
     case 'addTask': state.tasks.push({ id: uid(), emoji: '⭐', name: '새 할 일', timer: 0 }); save(); renderTaskList(); break;
     case 'useGeo':
       if (!navigator.geolocation) { toast('이 기기에서는 위치를 쓸 수 없어요.'); break; }
