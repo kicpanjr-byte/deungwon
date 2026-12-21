@@ -22,11 +22,11 @@ const toMin = s => { const [h, m] = String(s || '0:0').split(':').map(Number); r
 
 function defaults() {
   return {
-    v: 5,
+    v: 6,
     settings: {
       name: '', depart: '09:00', start: '07:40', days: [1, 2, 3, 4, 5],
       voice: true, awake: true, loc: { name: '서울', lat: 37.5665, lon: 126.978 },
-      rewardGoal: 10, rewardName: '주말에 놀이터 가기'
+      rewardGoal: 10, rewardName: '마이쮸 먹기'
     },
     tasks: [
       { id: 'washup', emoji: '🚽🧼🪥', name: '쉬·세수·양치', timer: 0 },
@@ -65,8 +65,10 @@ function load() {
       const tl = raw.log[dateKey(new Date())];
       if (tl) { raw.water = Math.max(0, (Number(raw.water) || 0) - Object.keys(tl.done || {}).length); tl.done = {}; tl.dur = {}; delete tl.finishedAt; delete tl.wokeAt; }
     }
+    // 보상 기본값을 그대로 쓰던 기기는 마이쮸 먹기(스티커 10장)로 바꾼다.
+    if ((raw.v || 1) < 6 && raw.settings && (!raw.settings.rewardName || raw.settings.rewardName === '주말에 놀이터 가기')) { raw.settings.rewardName = '마이쮸 먹기'; raw.settings.rewardGoal = 10; }
     return {
-      v: 5,
+      v: 6,
       settings: Object.assign(base.settings, raw.settings || {}),
       tasks: Array.isArray(raw.tasks) ? raw.tasks : base.tasks,
       pack: Object.assign(base.pack, raw.pack || {}),
