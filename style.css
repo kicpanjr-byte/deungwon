@@ -183,10 +183,10 @@ button.stars { padding: 0; text-align: left; }
 .album-box header { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .album-box h2 { margin: 0; font-family: var(--display); font-weight: 400; font-size: 30px; }
 .album-note { color: var(--ink-soft); font-weight: 600; margin: 8px 0 14px; }
-.album-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); gap: 12px; }
+.album-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 12px; }
 .stk { aspect-ratio: 1; border-radius: 50%; background: #fff; border: 5px solid #dbe4ef; display: flex; flex-direction: column; align-items: center; justify-content: center; }
 .stk span { font-size: 40px; line-height: 1.1; }
-.stk small { font-size: 12px; font-weight: 700; color: var(--ink-soft); }
+.stk small { font-size: 11px; font-weight: 700; color: var(--ink-soft); text-align: center; line-height: 1.2; padding: 0 6px; }
 .stk.gold { border-color: var(--sun); box-shadow: 0 0 0 4px #fff2c2; }
 .stk.empty { border-style: dashed; background: transparent; }
 .stk.empty span { color: #c5d0de; font-family: var(--display); }

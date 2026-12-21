@@ -126,7 +126,7 @@ function markDone(id) {
       state.stickers.push({ d: today, e: l.sticker, gold: left >= 0 });
     }
     save(); renderKid(); celebrate(true); pulseTree();
-    say(`와, 다 했어요! 스티커를 받았어요. ${left > 0 ? `${left}분이나 남았어요.` : '이제 유치원에 가요!'}`);
+    say(`와, 다 했어요! ${(stickerName(l.sticker) || {}).name || ''} 스티커를 받았어요. ${left > 0 ? `${left}분이나 남았어요.` : '이제 유치원에 가요!'}`);
   } else {
     save(); renderKid(); celebrate(false); pulseTree();
     const next = currentTask();
@@ -149,7 +149,16 @@ function wakeUp() {
 const started = () => !!dayLog().wokeAt;   // '일어났어요'를 눌러야만 시작된다
 
 /* ───────── 나무와 스티커 ───────── */
-const STICKERS = ['🦁', '🐰', '🐻', '🐼', '🦊', '🐧', '🐳', '🦄', '🦖', '🐙', '🦋', '🐞', '🚀', '🌈', '🍓', '🍩', '🎈', '🚂', '🐥', '🐸', '🐨', '🐯', '🦒', '🐬'];
+// 스티커: 동물·곤충·양서류·파충류 중에서 하나씩 뽑는다.
+const STICKER_SET = {
+  동물: [['🦁', '사자'], ['🐯', '호랑이'], ['🐻', '곰'], ['🐼', '판다'], ['🐰', '토끼'], ['🦊', '여우'], ['🐨', '코알라'], ['🐘', '코끼리'], ['🦒', '기린'], ['🦓', '얼룩말'],
+    ['🐧', '펭귄'], ['🐳', '고래'], ['🐬', '돌고래'], ['🦔', '고슴도치'], ['🐿️', '다람쥐'], ['🦉', '부엉이'], ['🦜', '앵무새'], ['🦛', '하마'], ['🦘', '캥거루'], ['🦦', '수달']],
+  곤충: [['🦋', '나비'], ['🐞', '무당벌레'], ['🐝', '꿀벌'], ['🐜', '개미'], ['🦗', '귀뚜라미'], ['🐛', '애벌레'], ['🪲', '딱정벌레']],
+  양서류: [['🐸', '개구리']],
+  파충류: [['🐢', '거북이'], ['🦎', '도마뱀'], ['🐍', '뱀'], ['🐊', '악어'], ['🦕', '목 긴 공룡'], ['🦖', '티라노사우루스']]
+};
+const STICKERS = Object.values(STICKER_SET).flat().map(x => x[0]);
+const stickerName = e => { for (const [kind, list] of Object.entries(STICKER_SET)) { const f = list.find(x => x[0] === e); if (f) return { name: f[1], kind }; } return null; };
 const PRAISE = ['잘했어요!', '멋져요!', '최고예요!', '우와, 빠르다!', '척척 잘하네요!'];
 const STAGES = [0, 4, 12, 26, 45, 70, 100];
 const STAGE_NAMES = ['씨앗', '새싹', '어린 풀', '아기 나무', '쑥쑥 나무', '큰 나무', '꽃 피는 나무'];
@@ -183,7 +192,7 @@ function renderAlbum() {
   const list = state.stickers, slots = Math.max(12, Math.ceil((list.length + 1) / 6) * 6);
   $('#albumGrid').innerHTML = Array.from({ length: slots }, (_, i) => {
     const st = list[i];
-    return st ? `<div class="stk ${st.gold ? 'gold' : ''}"><span>${esc(st.e)}</span><small>${Number(st.d.slice(5, 7))}/${Number(st.d.slice(8))}</small></div>`
+    return st ? `<div class="stk ${st.gold ? 'gold' : ''}"><span>${esc(st.e)}</span><small>${esc((stickerName(st.e) || {}).name || '')} ${Number(st.d.slice(5, 7))}/${Number(st.d.slice(8))}</small></div>`
       : `<div class="stk empty"><span>?</span></div>`;
   }).join('');
   $('#albumNote').textContent = list.length ? `스티커 ${list.length}장을 모았어요. 금테 스티커는 출발 시각 전에 다 한 날이에요.` : '준비를 다 하면 스티커가 한 장씩 붙어요.';
@@ -338,7 +347,8 @@ function renderKid() {
   } else if (allDone()) {
     const l = dayLog();
     const gold = (state.stickers.find(x => x.d === today) || {}).gold;
-    hero.innerHTML = `<div class="hero-step">오늘의 스티커</div>
+    const sn = stickerName(l.sticker);
+    hero.innerHTML = `<div class="hero-step">오늘의 스티커${sn ? ` · ${sn.kind} ${sn.name}` : ''}</div>
       <div class="prize ${gold ? 'gold' : ''}"><span>${esc(l.sticker || '🎉')}</span></div><h1>준비 끝!</h1>
       <p>${esc(l.finishedAt || '')}에 다 했어요.${gold ? ' 시간 안에 해서 금테 스티커예요!' : ''}</p>
       <div class="hero-actions"><button class="soft-btn" data-act="cheer" type="button">🔊 칭찬 듣기</button><button class="soft-btn" data-act="album" type="button">📒 스티커 책 보기</button></div>`;
