@@ -22,7 +22,7 @@ const toMin = s => { const [h, m] = String(s || '0:0').split(':').map(Number); r
 
 function defaults() {
   return {
-    v: 8,
+    v: 9,
     settings: {
       name: '', depart: '08:50', wakeLimit: '08:20', start: '07:40', days: [1, 2, 3, 4, 5],
       voice: true, awake: true, loc: { name: '서울', lat: 37.5665, lon: 126.978 },
@@ -75,8 +75,10 @@ function load() {
     }
     // 12-22 요청: 종료 시각 08:50, 08:20 이후에는 일어났어요를 못 누르게.
     if ((raw.v || 1) < 8) { raw.settings = raw.settings || {}; raw.settings.depart = '08:50'; raw.settings.wakeLimit = '08:20'; }
+    // 12-22 요청: 주말은 쓰지 않는다.
+    if ((raw.v || 1) < 9 && raw.settings && Array.isArray(raw.settings.days)) raw.settings.days = raw.settings.days.filter(d => d >= 1 && d <= 5);
     return {
-      v: 8,
+      v: 9,
       settings: Object.assign(base.settings, raw.settings || {}),
       tasks: Array.isArray(raw.tasks) ? raw.tasks : base.tasks,
       pack: Object.assign(base.pack, raw.pack || {}),
@@ -156,6 +158,7 @@ function undo(id) {
   save(); renderKid();
 }
 function wakeUp() {
+  if (!isSchoolDay(new Date())) { renderKid(); return; }
   if (wakeClosed()) { renderKid(); toast(`${state.settings.wakeLimit}이 지나서 오늘은 시작할 수 없어요`); return; }
   const now = new Date(), l = dayLog(true);
   l.wokeAt = hm(now); lastMark = now.getTime();
@@ -394,6 +397,10 @@ function renderKid() {
       <div class="prize ${gold ? 'gold' : ''} ${isShiny(l.sticker) ? 'shiny' : ''}"><span>${esc(plain(l.sticker) || '🎉')}</span></div><h1>준비 끝!</h1>
       <p>${esc(l.finishedAt || '')}에 다 했어요.${gold ? ' 시간 안에 해서 금테 스티커예요!' : ''}</p>
       <div class="hero-actions"><button class="soft-btn" data-act="cheer" type="button">🔊 칭찬 듣기</button><button class="soft-btn" data-act="album" type="button">📒 스티커 책 보기</button></div>`;
+  } else if (!started() && !isSchoolDay(now)) {
+    const wk = now.getDay() === 0 || now.getDay() === 6;
+    hero.innerHTML = `<div class="hero-emoji">🏡</div><h1>${wk ? '주말엔 쉬어요' : '오늘은 쉬는 날'}</h1>
+      <p>유치원 가는 날 아침에 다시 만나요!</p>`;
   } else if (!started() && wakeClosed(now)) {
     hero.innerHTML = `<div class="hero-emoji">🌙</div><h1>오늘은 끝났어요</h1>
       <p>일어났어요는 ${esc(s.wakeLimit)}까지만 누를 수 있어요. 내일 아침에 다시 해요!</p>
@@ -459,7 +466,7 @@ function tick() {
   if (key !== today) { today = key; focusId = null; lastMark = 0; taskTimer = null; announced = {}; renderKid(); fetchWeather(true); return; }
   $('#clock').textContent = hm(now);
   // 마감 시각을 넘는 순간 화면을 바꾼다.
-  const closedNow = !started() && wakeClosed(now);
+  const closedNow = !started() && (wakeClosed(now) || !isSchoolDay(now));
   if (closedNow !== tick.closed) { tick.closed = closedNow; renderKid(); return; }
 
   const s = state.settings, cd = $('#countdown');
@@ -475,7 +482,7 @@ function tick() {
     stt = 'done'; pct = 100;
   }
   else if (!started()) {
-    if (!isSchoolDay(now)) { label = '오늘은 유치원 쉬는 날'; sub = '연습 삼아 해 볼 수 있어요'; stt = 'rest'; }
+    if (!isSchoolDay(now)) { label = '오늘은 유치원 쉬는 날'; sub = ''; stt = 'rest'; }
     else if (wakeClosed(now)) { label = `${s.wakeLimit}이 지나 오늘은 시작할 수 없어요`; sub = `일어났어요는 ${s.wakeLimit}까지`; stt = 'late'; pct = 100; }
     else { label = `일어났어요를 누르면 ${s.depart}까지 타이머 시작!`; sub = `일어났어요는 ${s.wakeLimit}까지 · ${s.depart}까지 준비 끝내기`; }
   }
@@ -525,6 +532,7 @@ $('#tiles').addEventListener('click', e => {
   const b = e.target.closest('.tile'); if (!b) return;
   const id = b.dataset.id, t = activeTasks().find(x => x.id === id); if (!t) return;
   keepAwake();
+  if (!isSchoolDay(new Date())) { toast('오늘은 쉬는 날이에요'); return; }
   if (!started()) { toast('먼저 해님 버튼 "일어났어요!"를 눌러요'); say('먼저 일어났어요 버튼을 눌러요!'); return; }
   if (isDone(id)) { undo(id); toast(`'${t.name}'을(를) 다시 할 일로 돌렸어요`); }
   else { focusId = id; taskTimer = null; renderKid(); say(`${t.name}!`); }
@@ -642,8 +650,8 @@ function renderRecords() {
     </div>
 
     <div class="panel"><h3>최근 5주</h3>
-      <div class="cal">${['월', '화', '수', '목', '금', '토', '일'].map(x => `<div class="hd">${x}</div>`).join('')}
-        ${cells.map(c => `<div class="cell ${c.st.cls} ${c.key === today ? 'today' : ''}"><b>${c.d.getMonth() + 1}/${c.d.getDate()}</b><span>${esc(c.st.text)}</span></div>`).join('')}
+      <div class="cal">${['월', '화', '수', '목', '금'].map(x => `<div class="hd">${x}</div>`).join('')}
+        ${cells.filter(c => c.d.getDay() >= 1 && c.d.getDay() <= 5).map(c => `<div class="cell ${c.st.cls} ${c.key === today ? 'today' : ''}"><b>${c.d.getMonth() + 1}/${c.d.getDate()}</b><span>${esc(c.st.text)}</span></div>`).join('')}
       </div>
       <div class="legend"><span><i style="background:var(--go-soft)"></i>제시간 완료</span><span><i style="background:var(--late-soft)"></i>출발 시각 넘김</span><span><i style="background:var(--warn-soft)"></i>일부만 완료</span><span><i style="background:#eceff4"></i>기록 없음</span></div>
     </div>
@@ -692,7 +700,7 @@ function renderSettings() {
       </div>
       <div class="btn-row" style="margin-top:12px"><button class="btn ghost" id="useGeo" type="button">지금 위치로 날씨 보기</button></div>
       <div class="field" style="margin-top:16px">등원하는 요일
-        <div class="days">${[1, 2, 3, 4, 5, 6, 0].map(d => `<label><input type="checkbox" data-day="${d}" id="day${d}" ${s.days.includes(d) ? 'checked' : ''}>${DOW[d]}</label>`).join('')}</div>
+        <div class="days">${[1, 2, 3, 4, 5].map(d => `<label><input type="checkbox" data-day="${d}" id="day${d}" ${s.days.includes(d) ? 'checked' : ''}>${DOW[d]}</label>`).join('')}</div>
       </div>
       <div class="form-grid" style="margin-top:12px">
         <label class="switch"><input id="setVoice" type="checkbox" data-kb="voice" ${s.voice ? 'checked' : ''}>목소리로 안내하기</label>
@@ -719,7 +727,7 @@ function renderSettings() {
 
     <div class="panel"><h3>요일별 가방 준비물</h3>
       <p class="note">쉼표로 나눠 적으면 그 요일 아이 화면에 표시됩니다. 예: 낮잠 이불, 체육복</p>
-      ${[1, 2, 3, 4, 5, 6, 0].map(d => `<div class="pack-row"><span>${DOW[d]}</span><input type="text" id="pack${d}" data-pack="${d}" value="${esc(state.pack[d] || '')}" autocomplete="off"></div>`).join('')}
+      ${[1, 2, 3, 4, 5].map(d => `<div class="pack-row"><span>${DOW[d]}</span><input type="text" id="pack${d}" data-pack="${d}" value="${esc(state.pack[d] || '')}" autocomplete="off"></div>`).join('')}
     </div>
 
     <div class="panel"><h3>스티커와 보상</h3>

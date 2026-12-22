@@ -224,7 +224,7 @@ button.stars { padding: 0; text-align: left; }
 .chart-box svg { display: block; min-width: 520px; width: 100%; height: auto; }
 .empty { color: var(--ink-soft); font-size: 15px; padding: 18px 0; }
 
-.cal { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 6px; }
+.cal { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; }
 .cal .hd { font-size: 12px; font-weight: 700; color: var(--ink-soft); text-align: center; }
 .cal .cell { border-radius: 10px; padding: 6px 4px; min-height: 54px; text-align: center; background: #f4f6fa; font-size: 12px; }
 .cal .cell b { display: block; font-size: 13px; }
