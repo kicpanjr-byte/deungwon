@@ -22,9 +22,9 @@ const toMin = s => { const [h, m] = String(s || '0:0').split(':').map(Number); r
 
 function defaults() {
   return {
-    v: 7,
+    v: 8,
     settings: {
-      name: '', depart: '09:00', start: '07:40', days: [1, 2, 3, 4, 5],
+      name: '', depart: '08:50', wakeLimit: '08:20', start: '07:40', days: [1, 2, 3, 4, 5],
       voice: true, awake: true, loc: { name: '서울', lat: 37.5665, lon: 126.978 },
       rewardGoal: 10, rewardName: '마이쮸 먹기', med: false, voiceStyle: 'cute', voiceName: ''
     },
@@ -73,8 +73,10 @@ function load() {
       if (raw.tasks.map(t => t.id).join() === 'washup,dress,hair,eat') raw.tasks = base.tasks;
       raw.settings = raw.settings || {}; raw.settings.med = false;
     }
+    // 12-22 요청: 종료 시각 08:50, 08:20 이후에는 일어났어요를 못 누르게.
+    if ((raw.v || 1) < 8) { raw.settings = raw.settings || {}; raw.settings.depart = '08:50'; raw.settings.wakeLimit = '08:20'; }
     return {
-      v: 7,
+      v: 8,
       settings: Object.assign(base.settings, raw.settings || {}),
       tasks: Array.isArray(raw.tasks) ? raw.tasks : base.tasks,
       pack: Object.assign(base.pack, raw.pack || {}),
@@ -154,13 +156,16 @@ function undo(id) {
   save(); renderKid();
 }
 function wakeUp() {
+  if (wakeClosed()) { renderKid(); toast(`${state.settings.wakeLimit}이 지나서 오늘은 시작할 수 없어요`); return; }
   const now = new Date(), l = dayLog(true);
   l.wokeAt = hm(now); lastMark = now.getTime();
   save(); renderKid(); celebrate(false);
   const first = currentTask();
   say(`${state.settings.name ? state.settings.name + ', ' : ''}좋은 아침! 타이머 시작! ${first ? `첫 번째는 ${first.name}!` : ''}`);
 }
-const started = () => !!dayLog().wokeAt;   // '일어났어요'를 눌러야만 시작된다
+const started = () => !!dayLog().wokeAt;
+// '일어났어요'를 누를 수 있는 마지막 시각이 지났는지
+function wakeClosed(d) { d = d || new Date(); return d.getHours() * 60 + d.getMinutes() >= toMin(state.settings.wakeLimit || '08:20'); }   // '일어났어요'를 눌러야만 시작된다
 
 /* ───────── 나무와 스티커 ───────── */
 // 스티커: 동물·곤충·양서류·파충류 중에서 하나씩 뽑는다.
@@ -389,9 +394,13 @@ function renderKid() {
       <div class="prize ${gold ? 'gold' : ''} ${isShiny(l.sticker) ? 'shiny' : ''}"><span>${esc(plain(l.sticker) || '🎉')}</span></div><h1>준비 끝!</h1>
       <p>${esc(l.finishedAt || '')}에 다 했어요.${gold ? ' 시간 안에 해서 금테 스티커예요!' : ''}</p>
       <div class="hero-actions"><button class="soft-btn" data-act="cheer" type="button">🔊 칭찬 듣기</button><button class="soft-btn" data-act="album" type="button">📒 스티커 책 보기</button></div>`;
+  } else if (!started() && wakeClosed(now)) {
+    hero.innerHTML = `<div class="hero-emoji">🌙</div><h1>오늘은 끝났어요</h1>
+      <p>일어났어요는 ${esc(s.wakeLimit)}까지만 누를 수 있어요. 내일 아침에 다시 해요!</p>
+      <button class="done-btn wake-btn" type="button" disabled aria-disabled="true">☀️ 일어났어요!</button>`;
   } else if (!started()) {
     hero.innerHTML = `<div class="hero-emoji sleepy">😴</div><h1>일어났나요?</h1>
-      <p>일어났으면 해님 버튼을 눌러요</p>
+      <p>일어났으면 해님 버튼을 눌러요 · ${esc(s.wakeLimit)}까지</p>
       <button class="done-btn wake-btn" data-act="wake" type="button">☀️ 일어났어요!</button>`;
   } else {
     const idx = activeTasks().indexOf(cur) + 1;
@@ -449,6 +458,9 @@ function tick() {
   const key = dateKey(now);
   if (key !== today) { today = key; focusId = null; lastMark = 0; taskTimer = null; announced = {}; renderKid(); fetchWeather(true); return; }
   $('#clock').textContent = hm(now);
+  // 마감 시각을 넘는 순간 화면을 바꾼다.
+  const closedNow = !started() && wakeClosed(now);
+  if (closedNow !== tick.closed) { tick.closed = closedNow; renderKid(); return; }
 
   const s = state.settings, cd = $('#countdown');
   const nowMin = now.getHours() * 60 + now.getMinutes() + now.getSeconds() / 60;
@@ -464,8 +476,8 @@ function tick() {
   }
   else if (!started()) {
     if (!isSchoolDay(now)) { label = '오늘은 유치원 쉬는 날'; sub = '연습 삼아 해 볼 수 있어요'; stt = 'rest'; }
-    else if (left > 0) label = `일어났어요를 누르면 ${s.depart}까지 타이머 시작!`;
-    else { label = `${s.depart}이 지났어요`; stt = 'late'; pct = 100; }
+    else if (wakeClosed(now)) { label = `${s.wakeLimit}이 지나 오늘은 시작할 수 없어요`; sub = `일어났어요는 ${s.wakeLimit}까지`; stt = 'late'; pct = 100; }
+    else { label = `일어났어요를 누르면 ${s.depart}까지 타이머 시작!`; sub = `일어났어요는 ${s.wakeLimit}까지 · ${s.depart}까지 준비 끝내기`; }
   }
   else if (left > 0) {
     const from = l.wokeAt ? toMin(l.wokeAt) : toMin(s.start);
@@ -674,6 +686,7 @@ function renderSettings() {
       <p class="note">모든 내용은 이 기기 안에만 저장됩니다. 서버로 보내는 것은 날씨 조회에 쓰는 지역 좌표뿐입니다.</p>
       <div class="form-grid">
         <label class="field">아이 이름(부르는 말)<input id="setName" type="text" data-k="name" value="${esc(s.name)}" placeholder="예: 하늘아" autocomplete="off"></label>
+        <label class="field">일어났어요 마감 (이후엔 못 누름)<input id="setWakeLimit" type="time" data-k="wakeLimit" value="${esc(s.wakeLimit)}"></label>
         <label class="field">준비를 끝낼 시각 (타이머가 끝나는 시각)<input id="setDepart" type="time" data-k="depart" value="${esc(s.depart)}"></label>
         <label class="field">날씨 지역<select id="setCity">${cityOpts}</select></label>
       </div>

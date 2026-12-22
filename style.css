@@ -171,6 +171,7 @@ button.stars { padding: 0; text-align: left; }
 @keyframes snooze { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.07); } }
 .wake-btn { background: var(--sun); color: var(--ink); box-shadow: 0 8px 0 #d99a0b; }
 .wake-btn:active { box-shadow: 0 2px 0 #d99a0b; }
+.wake-btn:disabled { background: #e3e8ef; color: #9aa6b8; box-shadow: 0 8px 0 #c9d1dc; transform: none; cursor: not-allowed; }
 .prize {
   width: clamp(130px, 20vh, 190px); aspect-ratio: 1; border-radius: 50%; background: #fff;
   border: 8px solid #dbe4ef; display: grid; place-items: center; font-size: clamp(70px, 11vh, 110px);
