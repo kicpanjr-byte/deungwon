@@ -195,6 +195,46 @@ button.stars { padding: 0; text-align: left; }
 .stk.empty { border-style: dashed; background: transparent; }
 .stk.empty span { color: #c5d0de; font-family: var(--display); }
 
+/* ───────── 약·달력 버튼, 간식, 물 주기 ───────── */
+.quick { display: flex; gap: 8px; }
+.quick-btn { width: 78px; min-height: 68px; border-radius: 18px; background: rgba(255,255,255,.75); border: 3px solid transparent; padding: 4px 2px; box-shadow: 0 3px 0 rgba(31,47,74,.07); }
+.quick-btn span { display: block; font-size: 30px; line-height: 1.15; }
+.quick-btn small { display: block; font-size: 13px; font-weight: 700; white-space: nowrap; }
+#medBtn.on { background: #ffe3ec; border-color: #e85d9a; }
+.hero-mid { display: flex; align-items: center; justify-content: center; gap: 28px; flex-wrap: wrap; }
+.snack { background: #fff6dc; border-radius: 20px; padding: 14px 20px; text-align: left; font-size: 22px; font-weight: 700; display: grid; gap: 8px; }
+.snack b { font-size: 15px; color: var(--ink-soft); }
+.snack i { display: block; font-style: normal; font-size: 14px; color: #a4480a; }
+.water-btn { background: var(--blue); box-shadow: 0 8px 0 #1f5b9e; }
+.water-btn:active { box-shadow: 0 2px 0 #1f5b9e; }
+.water-btn { margin-bottom: 12px; }
+@media (min-width: 821px) and (max-width: 1240px) {
+  .top { gap: 12px; }
+  .hello { flex-basis: 150px; }
+  .week { gap: 5px; } .wd { width: 46px; }
+  .quick { gap: 6px; } .quick-btn { width: 72px; } .quick-btn small { font-size: 12px; }
+  .weather-chip { padding: 8px 14px; }
+}
+.water-mini { background: #dcecfd; margin-top: 8px; }
+
+/* ───────── 달력 탭 ───────── */
+.cal-nav { display: flex; align-items: center; justify-content: center; gap: 18px; }
+.cal-nav h3 { margin: 0; font-size: 24px; min-width: 150px; text-align: center; }
+.cal-nav .btn:disabled { opacity: .35; cursor: default; }
+.month { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; }
+.month .hd { text-align: center; font-weight: 700; color: var(--ink-soft); }
+.mc { border-radius: 14px; background: #f4f6fa; padding: 8px 10px; min-height: 104px; display: flex; flex-direction: column; gap: 1px; color: var(--ink-soft); }
+.mc b { font-size: 14px; color: var(--ink); }
+.mc strong { font-size: 16px; }
+.mc em { font-style: normal; font-size: 24px; font-weight: 800; line-height: 1.15; color: var(--ink); }
+.mc small { font-size: 12px; font-weight: 600; }
+.mc.ok { background: var(--go-soft); color: #0f6b41; }
+.mc.late { background: var(--late-soft); color: #a3262b; }
+.mc.part { background: var(--warn-soft); color: #a4480a; }
+.mc.future { opacity: .5; }
+.mc.blank { background: none; }
+.mc.today { outline: 3px solid var(--ink); }
+
 /* ───────── 부모 화면 ───────── */
 .parent {
   position: fixed; inset: 0; z-index: 20; background: #f4f6fa; overflow-y: auto;

@@ -29,6 +29,10 @@
     </div>
     <div id="weekStrip" class="week" aria-label="이번 주 월요일부터 금요일"></div>
     <div id="weatherChip" class="weather-chip" aria-live="polite"></div>
+    <div class="quick">
+      <button id="medBtn" class="quick-btn" type="button" aria-label="약 먹기 넣기·빼기"></button>
+      <button id="calBtn" class="quick-btn" type="button" aria-label="달력 보기"><span>📅</span><small>달력</small></button>
+    </div>
     <div class="clock-wrap">
       <div id="clock" class="clock"></div>
       <button id="gear" class="gear" type="button" aria-label="부모 화면 열기 (길게 누르기)">
@@ -70,14 +74,16 @@
 <!-- 부모 화면 -->
 <section id="parent" class="parent" hidden>
   <header class="p-head">
-    <h2>부모 화면</h2>
+    <h2 id="parentTitle">부모 화면</h2>
     <nav class="p-tabs" role="tablist">
-      <button type="button" class="p-tab on" data-tab="records" role="tab">기록</button>
+      <button type="button" class="p-tab on" data-tab="calendar" role="tab">달력</button>
+      <button type="button" class="p-tab" data-tab="records" role="tab">기록</button>
       <button type="button" class="p-tab" data-tab="settings" role="tab">설정</button>
     </nav>
     <button type="button" id="closeParent" class="p-close">아이 화면으로</button>
   </header>
-  <div id="pRecords" class="p-body"></div>
+  <div id="pCalendar" class="p-body"></div>
+  <div id="pRecords" class="p-body" hidden></div>
   <div id="pSettings" class="p-body" hidden></div>
 </section>
 

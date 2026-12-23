@@ -22,14 +22,15 @@ const toMin = s => { const [h, m] = String(s || '0:0').split(':').map(Number); r
 
 function defaults() {
   return {
-    v: 9,
+    v: 10,
     settings: {
       name: '', depart: '08:50', wakeLimit: '08:20', start: '07:40', days: [1, 2, 3, 4, 5],
       voice: true, awake: true, loc: { name: '서울', lat: 37.5665, lon: 126.978 },
-      rewardGoal: 10, rewardName: '마이쮸 먹기', med: false, voiceStyle: 'cute', voiceName: ''
+      rewardGoal: 10, rewardName: '마이쮸 먹기', med: false, voiceStyle: 'fairy', voiceName: ''
     },
     tasks: [
       { id: 'washup', emoji: '🚽🧼🪥', name: '쉬·세수·양치', timer: 0 },
+      { id: 'lotion', emoji: '🧴☀️', name: '선크림·로션 바르기', timer: 0 },
       { id: 'dress', emoji: '👕', name: '옷 갈아입기', timer: 0 },
       { id: 'eat', emoji: '🍚', name: '밥 먹기', timer: 20 },
       { id: 'hair', emoji: '🎀', name: '머리 묶기', timer: 0 },
@@ -38,7 +39,8 @@ function defaults() {
     pack: { 0: '', 1: '', 2: '', 3: '', 4: '', 5: '', 6: '' },
     stars: 0,        // 보상에 쓸 수 있는 스티커 수
     stickers: [],    // 스티커 책: { d: 날짜, e: 그림, gold: 제시간 여부 }
-    water: 0,        // 나무에 준 물방울(끝낸 할 일 수)
+    water: 0,        // 나무에 준 물방울
+    cans: 0,         // 아직 쓰지 않은 물뿌리개(시간 안에 다 한 날마다 1개)
     log: {}
   };
 }
@@ -77,14 +79,20 @@ function load() {
     if ((raw.v || 1) < 8) { raw.settings = raw.settings || {}; raw.settings.depart = '08:50'; raw.settings.wakeLimit = '08:20'; }
     // 12-22 요청: 주말은 쓰지 않는다.
     if ((raw.v || 1) < 9 && raw.settings && Array.isArray(raw.settings.days)) raw.settings.days = raw.settings.days.filter(d => d >= 1 && d <= 5);
+    // 12-23 요청: 씻기 다음에 선크림·로션 바르기, 목소리는 요정 말투로.
+    if ((raw.v || 1) < 10) {
+      if (Array.isArray(raw.tasks) && !raw.tasks.some(t => t.id === 'lotion')) raw.tasks.splice(raw.tasks.findIndex(t => t.id === 'washup') + 1, 0, base.tasks.find(t => t.id === 'lotion'));
+      raw.settings = raw.settings || {}; raw.settings.voiceStyle = 'fairy';
+    }
     return {
-      v: 9,
+      v: 10,
       settings: Object.assign(base.settings, raw.settings || {}),
       tasks: Array.isArray(raw.tasks) ? raw.tasks : base.tasks,
       pack: Object.assign(base.pack, raw.pack || {}),
       stars: Number(raw.stars) || 0,
       stickers: Array.isArray(raw.stickers) ? raw.stickers : [],
       water: Number(raw.water) || 0,
+      cans: Number(raw.cans) || 0,
       log: raw.log && typeof raw.log === 'object' ? raw.log : {}
     };
   } catch (e) { return base; }
@@ -92,6 +100,18 @@ function load() {
 let state = load();
 function save() { try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) { toast('저장하지 못했어요. 사파리 개인정보 보호 모드인지 확인해 주세요.'); } }
 save();   // 버전 변환 결과를 바로 저장해 다음에 열 때 또 변환되지 않게 한다
+
+/* ───────── 어린이집 간식 (식단표에서 옮겨 적음: 날짜 → [오전간식, 오후간식]) ───────── */
+const SNACKS = {
+  '2026-12': {
+    1: ['배, 우유', '채소전'], 2: ['떠먹는 요구르트', '후레쉬번, 옥수수차'], 3: ['당근, 우유', '치즈채소주먹밥'], 4: ['귤', '찐감자, 우유'],
+    7: ['배추채소죽, 치즈', '물만두'], 8: ['사과', '핫케이크, 우유'], 9: ['오이, 우유', '찐고구마, 보리차'], 10: ['시리얼, 우유', '잔치국수'], 11: ['단감', '모닝빵, 우유'],
+    14: ['고구마채소죽, 치즈', '수제비'], 15: ['사과', '부추전, 우유'], 16: ['떠먹는 요구르트', '스틱빵, 둥굴레차'], 17: ['당근, 치즈', '볶음우동'], 18: ['바나나', '찐단호박, 우유'],
+    21: ['무채소죽', '프렌치토스트, 우유'], 22: ['파프리카, 우유', '호박죽'], 23: ['귤', '찐고구마, 우유'], 24: ['사과, 치즈', '로제스파게티'],
+    28: ['애호박채소죽', '감자튀김, 우유'], 29: ['배, 우유', '쇠고기채소주먹밥'], 30: ['떠먹는 요구르트', '치즈빵, 보리차'], 31: ['사과, 우유', '온메밀국수']
+  }
+};
+const snackOf = key => (SNACKS[key.slice(0, 7)] || {})[Number(key.slice(8))] || null;
 
 /* ───────── 오늘 기록 ───────── */
 let today = dateKey(new Date());
@@ -113,7 +133,8 @@ function activeTasks() {
 }
 const isDone = id => !!dayLog().done[id];
 const doneCount = () => activeTasks().filter(t => isDone(t.id)).length;
-const allDone = () => activeTasks().length > 0 && doneCount() === activeTasks().length;
+// 이미 끝낸 날은 나중에 할 일이 늘어도 끝난 것으로 본다.
+const allDone = () => !!dayLog().finishedAt || (activeTasks().length > 0 && doneCount() === activeTasks().length);
 function currentTask() {
   const f = activeTasks().find(t => t.id === focusId && !isDone(t.id));
   return f || activeTasks().find(t => !isDone(t.id)) || null;
@@ -130,30 +151,43 @@ function markDone(id) {
   l.depart = state.settings.depart;
   focusId = null;
   if (taskTimer && taskTimer.id === id) taskTimer = null;
-  const before = treeStage(state.water);
-  state.water += 1;
-  const grew = treeStage(state.water) > before;
-  if (allDone()) {
-    l.finishedAt = hm(now);
-    const left = toMin(l.depart) - toMin(l.finishedAt);
-    if (!l.star) {
-      l.star = true; state.stars += 1;
-      const owned = state.stickers.map(x => x.e), fresh = STICKERS.filter(e => !owned.includes(e));
-      const pool = fresh.length ? fresh : STICKERS;
-      l.sticker = pool[Math.floor(Math.random() * pool.length)];
-      state.stickers.push({ d: today, e: l.sticker, gold: left >= 0 });
-    }
-    save(); renderKid(); celebrate(true); pulseTree();
-    say(`와, 다 했어요! ${(stickerName(l.sticker) || {}).name || ''} 스티커를 받았어요. ${left > 0 ? `${left}분이나 남았어요.` : '이제 유치원에 가요!'}`);
-  } else {
-    save(); renderKid(); celebrate(false); pulseTree();
-    const next = currentTask();
-    say(`${grew ? '나무가 쑥 자랐어요! ' : PRAISE[Math.floor(Math.random() * PRAISE.length)] + ' '}이번에는 ${next.name}!`);
+  if (allDone()) finishDay();
+  else {
+    save(); renderKid(); celebrate(false);
+    say(`${PRAISE[Math.floor(Math.random() * PRAISE.length)]} 이번에는 ${currentTask().name}!`);
   }
+}
+// 시간 안에 다 하면 성공: 금테 스티커와 물뿌리개를 준다. 늦으면 스티커만 준다.
+function finishDay() {
+  const now = new Date(), l = dayLog(true);
+  l.finishedAt = hm(now); l.depart = state.settings.depart; l.total = activeTasks().length;
+  const left = toMin(l.depart) - toMin(l.finishedAt);
+  if (!l.star) {
+    l.star = true; state.stars += 1;
+    const owned = state.stickers.map(x => x.e), fresh = STICKERS.filter(e => !owned.includes(e));
+    const pool = fresh.length ? fresh : STICKERS;
+    l.sticker = pool[Math.floor(Math.random() * pool.length)];
+    state.stickers.push({ d: today, e: l.sticker, gold: left >= 0 });
+  }
+  if (left >= 0 && !l.can) { l.can = true; state.cans += 1; }
+  save(); renderKid(); celebrate(true);
+  say(`와, 다 했어요! ${(stickerName(l.sticker) || {}).name || ''} 스티커를 받았어요. ${state.cans > 0 ? '이제 나무에 물을 주세요!' : '이제 유치원에 가요!'}`);
+}
+const WATER_PER_CAN = 5;     // 물뿌리개 한 번에 주는 물방울
+function waterTree() {
+  if (state.cans < 1) return;
+  const before = treeStage(state.water);
+  state.cans -= 1; state.water += WATER_PER_CAN;
+  save(); renderKid(); celebrate(false); pulseTree();
+  say(treeStage(state.water) > before ? '나무가 쑥 자랐어요!' : '나무가 물을 꿀꺽꿀꺽 마셔요. 고마워요!');
+}
+// 약 먹기를 켜고 끈다. 남은 할 일이 약뿐일 때 끄면 그대로 준비 끝이 된다.
+function setMed(on) {
+  state.settings.med = on; save();
+  if (!on && started() && !dayLog().finishedAt && allDone()) finishDay();
 }
 function undo(id) {
   const l = dayLog(true);
-  if (l.done[id]) state.water = Math.max(0, state.water - 1);
   delete l.done[id]; delete l.dur[id]; delete l.finishedAt;
   save(); renderKid();
 }
@@ -235,6 +269,7 @@ function renderAlbum() {
 /* ───────── 음성·소리 ───────── */
 let koVoice = null;
 const VOICE_STYLES = {
+  fairy:  { label: '요정 말투 (높고 부드럽게, 끝에 "츄!")', pitch: 2.0, rate: 0.98, tail: ' 츄!' },
   cute:   { label: '귀여운 캐릭터 목소리 (아주 높게)', pitch: 2.0, rate: 1.08 },
   kid:    { label: '아이 같은 목소리 (높게)', pitch: 1.6, rate: 1.0 },
   normal: { label: '보통 목소리', pitch: 1.1, rate: 0.95 }
@@ -254,8 +289,8 @@ function say(text, force) {
   if ((!state.settings.voice && !force) || !('speechSynthesis' in window)) return;
   try {
     speechSynthesis.cancel();
-    const st = VOICE_STYLES[state.settings.voiceStyle] || VOICE_STYLES.cute;
-    const u = new SpeechSynthesisUtterance(text);
+    const st = VOICE_STYLES[state.settings.voiceStyle] || VOICE_STYLES.fairy;
+    const u = new SpeechSynthesisUtterance(st.tail ? text.trim().replace(/[.!?~]+$/, '') + st.tail : text);
     u.lang = 'ko-KR'; if (koVoice) u.voice = koVoice;
     u.rate = st.rate; u.pitch = st.pitch;
     speechSynthesis.speak(u);
@@ -384,6 +419,10 @@ function renderKid() {
       <b>${DOW[d.getDay()]}</b><span>${wl.sticker ? esc(plain(wl.sticker)) : part ? '🌱' : ''}</span></div>`;
   }).join('');
 
+  const mb = $('#medBtn');
+  mb.classList.toggle('on', !!s.med); mb.setAttribute('aria-pressed', String(!!s.med));
+  mb.innerHTML = `<span>💊</span><small>${s.med ? '약 먹는 날' : '약 넣기'}</small>`;
+
   const cur = currentTask(), n = doneCount(), total = activeTasks().length;
   const hero = $('#hero');
   hero.classList.toggle('finished', allDone());
@@ -396,6 +435,7 @@ function renderKid() {
     hero.innerHTML = `<div class="hero-step">오늘의 스티커${sn ? ` · ${sn.kind} ${sn.name}` : ''}</div>
       <div class="prize ${gold ? 'gold' : ''} ${isShiny(l.sticker) ? 'shiny' : ''}"><span>${esc(plain(l.sticker) || '🎉')}</span></div><h1>준비 끝!</h1>
       <p>${esc(l.finishedAt || '')}에 다 했어요.${gold ? ' 시간 안에 해서 금테 스티커예요!' : ''}</p>
+      ${state.cans > 0 ? '<button class="done-btn water-btn" data-act="water" type="button">💧 나무에 물 주기</button>' : ''}
       <div class="hero-actions"><button class="soft-btn" data-act="cheer" type="button">🔊 칭찬 듣기</button><button class="soft-btn" data-act="album" type="button">📒 스티커 책 보기</button></div>`;
   } else if (!started() && !isSchoolDay(now)) {
     const wk = now.getDay() === 0 || now.getDay() === 6;
@@ -412,9 +452,11 @@ function renderKid() {
   } else {
     const idx = activeTasks().indexOf(cur) + 1;
     const pack = packToday();
+    const snack = cur.id === 'eat' ? snackOf(today) : null;
     const isBag = /가방/.test(cur.name) && pack.length;
     hero.innerHTML = `<div class="hero-step">${idx}번째 · ${n} / ${total} 했어요</div>
-      <div class="hero-emoji bounce">${esc(cur.emoji)}</div>
+      <div class="hero-mid"><div class="hero-emoji bounce">${esc(cur.emoji)}</div>
+        ${snack ? `<div class="snack"><b>오늘 어린이집 간식</b><div><i>아침 간식</i>${esc(snack[0])}</div><div><i>오후 간식</i>${esc(snack[1])}</div></div>` : ''}</div>
       <h1>${esc(cur.name)}</h1>
       ${isBag ? `<p>오늘은 ${esc(pack.join(', '))} 챙겨요</p>` : ''}
       <div class="hero-actions">
@@ -427,7 +469,7 @@ function renderKid() {
   $('#tiles').innerHTML = activeTasks().map(t =>
     `<button type="button" class="tile ${isDone(t.id) ? 'done' : ''} ${cur && cur.id === t.id ? 'now' : ''}" data-id="${esc(t.id)}" aria-pressed="${isDone(t.id)}">
       <span class="t-emoji">${esc(t.emoji)}</span><span class="t-name">${esc(t.name)}</span></button>`).join('');
-  const pct = total ? (n / total) * 100 : 0;
+  const pct = allDone() ? 100 : total ? (n / total) * 100 : 0;
   $('#roadFill').style.width = pct + '%';
   $('#bus').style.left = pct + '%';
 
@@ -441,7 +483,8 @@ function renderKid() {
   $('#treeCard').innerHTML = `<h3>내 나무 · ${STAGE_NAMES[stage]}</h3>
     <div class="tree-row">${treeSVG(stage, fruits)}
       <div><div class="big">💧 ${state.water}방울</div>
-      <div class="sub">${nextAt ? `${nextAt - state.water}방울 더 주면 쑥 자라요` : '다 자랐어요! 제시간에 하면 사과가 열려요'}</div></div>
+      <div class="sub">${nextAt ? `물을 ${Math.ceil((nextAt - state.water) / WATER_PER_CAN)}번 더 주면 쑥 자라요` : '다 자랐어요! 제시간에 하면 사과가 열려요'}</div>
+      ${state.cans > 0 ? `<button class="soft-btn water-mini" data-act="water" type="button">💧 물 주기${state.cans > 1 ? ` ${state.cans}번` : ''}</button>` : `<div class="sub">${esc(s.depart)}까지 다 하면 물을 줄 수 있어요</div>`}</div>
     </div>`;
 
   const goal = Math.max(1, Number(s.rewardGoal) || 10);
@@ -516,6 +559,7 @@ $('#hero').addEventListener('click', e => {
   const cur = currentTask();
   keepAwake();
   if (b.dataset.act === 'wake') wakeUp();
+  else if (b.dataset.act === 'water') waterTree();
   else if (b.dataset.act === 'album') openAlbum();
   else if (b.dataset.act === 'done' && cur) markDone(cur.id);
   else if (b.dataset.act === 'say' && cur) say(`${cur.name}! 다 하면 초록 버튼을 눌러요.`);
@@ -525,6 +569,15 @@ $('#hero').addEventListener('click', e => {
     else { taskTimer = { id: cur.id, end: Date.now() + cur.timer * 60000 }; say(`${cur.timer}분 타이머 시작!`); tick(); }
   }
 });
+$('#treeCard').addEventListener('click', e => { if (e.target.closest('[data-act="water"]')) waterTree(); });
+$('#medBtn').addEventListener('click', () => {
+  if (dayLog().finishedAt) { toast('오늘 준비는 끝났어요. 내일 아침에 바꿔 주세요'); return; }
+  const on = !state.settings.med;
+  setMed(on); renderKid();
+  toast(on ? '💊 약 먹기를 넣었어요. 다시 누르면 빠져요' : '약 먹기를 뺐어요');
+  if (on) say('밥 먹고 약도 먹어요!');
+});
+$('#calBtn').addEventListener('click', () => openParent(true));
 function openAlbum() { renderAlbum(); $('#album').hidden = false; }
 $('#closeAlbum').addEventListener('click', () => { $('#album').hidden = true; });
 $('#starCard').addEventListener('click', e => { if (e.target.closest('#openAlbum')) openAlbum(); });
@@ -534,6 +587,7 @@ $('#tiles').addEventListener('click', e => {
   keepAwake();
   if (!isSchoolDay(new Date())) { toast('오늘은 쉬는 날이에요'); return; }
   if (!started()) { toast('먼저 해님 버튼 "일어났어요!"를 눌러요'); say('먼저 일어났어요 버튼을 눌러요!'); return; }
+  if (dayLog().finishedAt && !isDone(id)) { toast('오늘 준비는 벌써 끝났어요'); return; }
   if (isDone(id)) { undo(id); toast(`'${t.name}'을(를) 다시 할 일로 돌렸어요`); }
   else { focusId = id; taskTimer = null; renderKid(); say(`${t.name}!`); }
 });
@@ -569,14 +623,69 @@ gear.addEventListener('pointerdown', e => {
 gear.addEventListener('contextmenu', e => e.preventDefault());
 gear.addEventListener('keydown', e => { if (e.key === 'Enter') openParent(); });
 
-function openParent() { $('#parent').hidden = false; showTab('records'); }
+// 아이 화면의 달력 버튼으로 열면 달력만 보이고, 톱니로 열면 기록·설정까지 보인다.
+function openParent(calOnly) {
+  calOnly = calOnly === true;
+  $('.p-tabs').hidden = calOnly; $('#parentTitle').textContent = calOnly ? '우리 달력' : '부모 화면';
+  calMonth = null; $('#parent').hidden = false; showTab('calendar');
+}
 $('#closeParent').addEventListener('click', () => { $('#parent').hidden = true; renderKid(); fetchWeather(false); });
 document.querySelectorAll('.p-tab').forEach(b => b.addEventListener('click', () => showTab(b.dataset.tab)));
 function showTab(tab) {
   document.querySelectorAll('.p-tab').forEach(b => b.classList.toggle('on', b.dataset.tab === tab));
-  $('#pRecords').hidden = tab !== 'records'; $('#pSettings').hidden = tab !== 'settings';
-  if (tab === 'records') renderRecords(); else renderSettings();
+  $('#pCalendar').hidden = tab !== 'calendar'; $('#pRecords').hidden = tab !== 'records'; $('#pSettings').hidden = tab !== 'settings';
+  if (tab === 'calendar') renderCalendar(); else if (tab === 'records') renderRecords(); else renderSettings();
 }
+
+/* ───────── 달력: 날마다 걸린 시간과 성공·실패 ───────── */
+let calMonth = null;         // 보고 있는 달의 1일. null이면 이번 달
+// 성공 = 준비를 끝낼 시각까지 모두 마침. 실패 = 늦게 마쳤거나 시작하고 다 못 함. 누르지 않은 날은 기록 없음.
+function dayResult(key) {
+  const l = state.log[key];
+  if (!l || !(l.wokeAt || l.finishedAt || Object.keys(l.done || {}).length)) return null;
+  const span = l.wokeAt && l.finishedAt ? Math.max(0, toMin(l.finishedAt) - toMin(l.wokeAt)) : null;
+  const dep = l.depart || state.settings.depart;
+  if (l.finishedAt) {
+    const late = toMin(l.finishedAt) - toMin(dep);
+    return { cls: late <= 0 ? 'ok' : 'late', label: late <= 0 ? '성공' : '실패', span, note: `${l.wokeAt ? l.wokeAt + ' → ' : ''}${l.finishedAt}`, why: late > 0 ? `${late}분 늦음` : '' };
+  }
+  const now = new Date(), cnt = Object.keys(l.done || {}).length;
+  if (key === today && now.getHours() * 60 + now.getMinutes() <= toMin(dep)) return { cls: 'part', label: '하는 중', span, note: l.wokeAt ? `${l.wokeAt} 시작` : '', why: '' };
+  return { cls: 'late', label: '실패', span, note: l.wokeAt ? `${l.wokeAt} 시작` : '', why: `${cnt}/${l.total || activeTasks().length}개만 함` };
+}
+function renderCalendar() {
+  const now = new Date(), m = calMonth || new Date(now.getFullYear(), now.getMonth(), 1);
+  const y = m.getFullYear(), mo = m.getMonth(), last = new Date(y, mo + 1, 0).getDate();
+  const isNow = y === now.getFullYear() && mo === now.getMonth();
+  let cells = '', first = true; const res = [];
+  for (let i = 1; i <= last; i++) {
+    const d = new Date(y, mo, i), w = d.getDay(); if (w === 0 || w === 6) continue;
+    if (first) { cells += '<div class="mc blank"></div>'.repeat(w - 1); first = false; }
+    const key = dateKey(d), r = dayResult(key); if (r) res.push(r);
+    const body = r ? `<strong>${r.cls === 'ok' ? '⭕' : r.cls === 'late' ? '❌' : '⏳'} ${r.label}</strong>${r.span != null ? `<em>${r.span}분</em>` : ''}<small>${esc(r.note)}</small>${r.why ? `<small>${esc(r.why)}</small>` : ''}`
+      : key < today && isSchoolDay(d) ? '<small>기록 없음</small>' : '';
+    cells += `<div class="mc ${r ? r.cls : ''} ${key === today ? 'today' : ''} ${key > today ? 'future' : ''}"><b>${i}</b>${body}</div>`;
+  }
+  const ok = res.filter(r => r.cls === 'ok').length, bad = res.filter(r => r.cls === 'late').length;
+  const spans = res.map(r => r.span).filter(v => v != null);
+  const avg = spans.length ? Math.round(spans.reduce((p, c) => p + c, 0) / spans.length) : null;
+  $('#pCalendar').innerHTML = `
+    <div class="cal-nav"><button class="btn ghost" data-mv="-1" type="button" aria-label="지난달">◀</button><h3>${y}년 ${mo + 1}월</h3><button class="btn ghost" data-mv="1" type="button" aria-label="다음 달" ${isNow ? 'disabled' : ''}>▶</button></div>
+    <div class="stat-row">
+      <div class="stat"><div class="k">⭕ 성공</div><div class="v">${ok}<small>일</small></div></div>
+      <div class="stat"><div class="k">❌ 실패</div><div class="v">${bad}<small>일</small></div></div>
+      <div class="stat"><div class="k">평균 걸린 시간</div><div class="v">${avg == null ? '–' : avg}<small>${avg == null ? '' : '분'}</small></div></div>
+      <div class="stat"><div class="k">가장 빨랐던 날</div><div class="v">${spans.length ? Math.min(...spans) : '–'}<small>${spans.length ? '분' : ''}</small></div></div>
+    </div>
+    <div class="panel"><div class="month">${['월', '화', '수', '목', '금'].map(x => `<div class="hd">${x}</div>`).join('')}${cells}</div>
+      <p class="note" style="margin:12px 0 0">큰 숫자는 '일어났어요'를 누른 때부터 모두 마칠 때까지 걸린 시간입니다. 준비를 끝낼 시각(지금 ${esc(state.settings.depart)})까지 다 하면 성공, 늦거나 다 못 하면 실패입니다.</p></div>`;
+}
+$('#pCalendar').addEventListener('click', e => {
+  const b = e.target.closest('[data-mv]'); if (!b) return;
+  const now = new Date(), m = calMonth || new Date(now.getFullYear(), now.getMonth(), 1);
+  calMonth = new Date(m.getFullYear(), m.getMonth() + Number(b.dataset.mv), 1);
+  renderCalendar();
+});
 
 /* ───────── 기록(대시보드) ───────── */
 function dayStatus(key, d) {
@@ -722,7 +831,7 @@ function renderSettings() {
       <div class="col-head"><span>그림</span><span>이름</span><span>타이머(분)</span><span></span></div>
       <div id="taskList"></div>
       <div class="btn-row"><button class="btn" id="addTask" type="button">할 일 추가</button></div>
-      <label class="switch" style="margin-top:12px"><input id="setMed" type="checkbox" data-kb="med" ${s.med ? 'checked' : ''}>💊 약 먹기 넣기 (켜면 '밥 먹기' 다음에 나옵니다. 약 먹는 기간에만 켜 두세요)</label>
+      <label class="switch" style="margin-top:12px"><input id="setMed" type="checkbox" data-kb="med" ${s.med ? 'checked' : ''}>💊 약 먹기 넣기 (켜면 '밥 먹기' 다음에 나옵니다. 아이 화면 위쪽의 💊 버튼과 같은 기능입니다)</label>
     </div>
 
     <div class="panel"><h3>요일별 가방 준비물</h3>
@@ -731,7 +840,7 @@ function renderSettings() {
     </div>
 
     <div class="panel"><h3>스티커와 보상</h3>
-      <p class="note">할 일을 모두 마친 날마다 스티커 1장을 받고, 출발 시각 전에 마치면 금테 스티커가 되어 나무에 사과가 열립니다. 할 일 하나를 끝낼 때마다 나무에 물방울이 1개 쌓입니다. 지금 쓸 수 있는 스티커 ${state.stars}장.</p>
+      <p class="note">할 일을 모두 마친 날마다 스티커 1장을 받고, 출발 시각 전에 마치면 금테 스티커가 되어 나무에 사과가 열립니다. 나무 물 주기도 출발 시각 전에 모두 마친 날에만 한 번 할 수 있습니다. 지금 쓸 수 있는 스티커 ${state.stars}장.</p>
       <div class="form-grid">
         <label class="field">보상까지 필요한 스티커<input id="setGoal" type="number" min="1" max="30" data-k="rewardGoal" value="${esc(s.rewardGoal)}"></label>
         <label class="field">보상<input id="setReward" type="text" data-k="rewardName" value="${esc(s.rewardName)}" autocomplete="off"></label>
@@ -774,6 +883,7 @@ const ps = $('#pSettings');
 ps.addEventListener('input', e => {
   const el = e.target, s = state.settings;
   if (el.dataset.k) s[el.dataset.k] = el.type === 'number' ? Math.max(1, Number(el.value) || 1) : el.value;
+  else if (el.id === 'setMed') setMed(el.checked);
   else if (el.dataset.kb) s[el.dataset.kb] = el.checked;
   else if (el.dataset.day != null) {
     const d = Number(el.dataset.day);
@@ -821,7 +931,7 @@ ps.addEventListener('click', e => {
     case 'starPlus': state.stars += 1; save(); renderSettings(); break;
     case 'resetToday':
       if (!confirm('오늘 진행을 처음부터 다시 할까요? 오늘 받은 스티커는 그대로 둡니다.')) break;
-      { const l = state.log[today]; if (l) { state.water = Math.max(0, state.water - Object.keys(l.done || {}).length); l.done = {}; l.dur = {}; delete l.finishedAt; delete l.wokeAt; } }
+      { const l = state.log[today]; if (l) { l.done = {}; l.dur = {}; delete l.finishedAt; delete l.wokeAt; } }
       lastMark = 0; focusId = null; save(); toast('오늘 진행을 처음으로 돌렸어요.'); break;
     case 'exportData': {
       const blob = new Blob([JSON.stringify(state, null, 1)], { type: 'application/json' });
