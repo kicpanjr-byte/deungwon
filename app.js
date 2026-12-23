@@ -22,11 +22,11 @@ const toMin = s => { const [h, m] = String(s || '0:0').split(':').map(Number); r
 
 function defaults() {
   return {
-    v: 10,
+    v: 11,
     settings: {
       name: '', depart: '08:50', wakeLimit: '08:20', start: '07:40', days: [1, 2, 3, 4, 5],
       voice: true, awake: true, loc: { name: '서울', lat: 37.5665, lon: 126.978 },
-      rewardGoal: 10, rewardName: '마이쮸 먹기', med: false, voiceStyle: 'fairy', voiceName: ''
+      rewardGoal: 10, rewardName: '마이쮸 먹기', med: false, voiceStyle: 'girl'
     },
     tasks: [
       { id: 'washup', emoji: '🚽🧼🪥', name: '쉬·세수·양치', timer: 0 },
@@ -82,10 +82,11 @@ function load() {
     // 12-23 요청: 씻기 다음에 선크림·로션 바르기, 목소리는 요정 말투로.
     if ((raw.v || 1) < 10) {
       if (Array.isArray(raw.tasks) && !raw.tasks.some(t => t.id === 'lotion')) raw.tasks.splice(raw.tasks.findIndex(t => t.id === 'washup') + 1, 0, base.tasks.find(t => t.id === 'lotion'));
-      raw.settings = raw.settings || {}; raw.settings.voiceStyle = 'fairy';
     }
+    // 12-23 요청: 기계음 대신 미리 녹음한 여자아이 목소리로.
+    if ((raw.v || 1) < 11) { raw.settings = raw.settings || {}; raw.settings.voiceStyle = 'girl'; delete raw.settings.voiceName; }
     return {
-      v: 10,
+      v: 11,
       settings: Object.assign(base.settings, raw.settings || {}),
       tasks: Array.isArray(raw.tasks) ? raw.tasks : base.tasks,
       pack: Object.assign(base.pack, raw.pack || {}),
@@ -198,7 +199,7 @@ function wakeUp() {
   l.wokeAt = hm(now); lastMark = now.getTime();
   save(); renderKid(); celebrate(false);
   const first = currentTask();
-  say(`${state.settings.name ? state.settings.name + ', ' : ''}좋은 아침! 타이머 시작! ${first ? `첫 번째는 ${first.name}!` : ''}`);
+  say(`좋은 아침! 타이머 시작! ${first ? `첫 번째는 ${first.name}!` : ''}`);
 }
 const started = () => !!dayLog().wokeAt;
 // '일어났어요'를 누를 수 있는 마지막 시각이 지났는지
@@ -267,39 +268,75 @@ function renderAlbum() {
 }
 
 /* ───────── 음성·소리 ───────── */
-let koVoice = null;
+// 기기 음성은 기계음이 나서 쓰지 않는다. tools/make_voice.py로 녹음해 둔 문장(voice.js)을 이어서 튼다.
+// rate를 올리면 음높이와 음색이 함께 올라가 더 어린 목소리가 된다.
 const VOICE_STYLES = {
-  fairy:  { label: '요정 말투 (높고 부드럽게, 끝에 "츄!")', pitch: 2.0, rate: 0.98, tail: ' 츄!' },
-  cute:   { label: '귀여운 캐릭터 목소리 (아주 높게)', pitch: 2.0, rate: 1.08 },
-  kid:    { label: '아이 같은 목소리 (높게)', pitch: 1.6, rate: 1.0 },
-  normal: { label: '보통 목소리', pitch: 1.1, rate: 0.95 }
+  little: { label: '더 어린 여자아이', rate: 1.25 },
+  girl:   { label: '여자아이', rate: 1.17 },
+  big:    { label: '언니', rate: 1.06 }
 };
-function koVoices() {
-  if (!('speechSynthesis' in window)) return [];
-  return speechSynthesis.getVoices().filter(v => /^ko/i.test(v.lang));
+const VOICE_SAMPLE = '안녕! 오늘도 같이 준비해 보자!';
+const clipCache = {};        // 파일 이름 → 디코딩한 소리(Promise)
+let playing = [], sayNo = 0;
+// 녹음에 없는 문장(직접 추가한 할 일 이름 등)은 비슷한 뜻의 녹음으로 바꾼다.
+function clipFor(s) {
+  if (VOICE_CLIPS[s]) return VOICE_CLIPS[s];
+  const alt = /^(이번에는|첫 번째는) /.test(s) ? '다음 할 일을 해 보자!' : /타이머 시작/.test(s) ? '타이머 시작!' : /스티커를 받았어요/.test(s) ? '스티커를 받았어요.' : /!$/.test(s) ? '이걸 해 보자!' : '';
+  return VOICE_CLIPS[alt] || null;
 }
-// 향상됨·프리미엄 음성이 덜 기계적이라 먼저 고른다.
-const voiceScore = v => (/premium|프리미엄/i.test(v.name) ? 30 : 0) + (/enhanced|향상/i.test(v.name) ? 20 : 0) + (/Yuna|유나/i.test(v.name) ? 5 : 0) + (v.localService ? 1 : 0);
-function pickVoice() {
-  const vs = koVoices();
-  koVoice = vs.find(v => v.name === state.settings.voiceName) || vs.slice().sort((x, y) => voiceScore(y) - voiceScore(x))[0] || null;
+function loadClip(name) {
+  if (!clipCache[name]) {
+    clipCache[name] = fetch(`voice/${name}.mp3`).then(r => { if (!r.ok) throw new Error(r.status); return r.arrayBuffer(); })
+      .then(b => new Promise((ok, no) => audio().decodeAudioData(b, ok, no)))
+      .then(buf => {          // 앞뒤 무음을 빼서 문장이 자연스럽게 이어지게 한다
+        const d = buf.getChannelData(0); let i = 0, j = d.length - 1;
+        while (i < j && Math.abs(d[i]) < 0.01) i++;
+        while (j > i && Math.abs(d[j]) < 0.01) j--;
+        const from = Math.max(0, i / buf.sampleRate - 0.03);
+        return { buf, from, len: Math.min(buf.duration, j / buf.sampleRate + 0.08) - from };
+      });
+    clipCache[name].catch(() => { delete clipCache[name]; });
+  }
+  return clipCache[name];
 }
-if ('speechSynthesis' in window) { pickVoice(); speechSynthesis.onvoiceschanged = () => { pickVoice(); if (!$('#pSettings').hidden) renderVoiceSelect(); }; }
-function say(text, force) {
-  if ((!state.settings.voice && !force) || !('speechSynthesis' in window)) return;
+async function say(text, force) {
+  if (!state.settings.voice && !force) return;
+  const no = ++sayNo;
+  playing.forEach(p => { try { p.stop(); } catch (e) { /* 이미 끝남 */ } }); playing = [];
   try {
-    speechSynthesis.cancel();
-    const st = VOICE_STYLES[state.settings.voiceStyle] || VOICE_STYLES.fairy;
-    const u = new SpeechSynthesisUtterance(st.tail ? text.trim().replace(/[.!?~]+$/, '') + st.tail : text);
-    u.lang = 'ko-KR'; if (koVoice) u.voice = koVoice;
-    u.rate = st.rate; u.pitch = st.pitch;
-    speechSynthesis.speak(u);
-  } catch (e) { /* 음성이 없는 기기 */ }
+    const ctx = audio();
+    const names = text.split(/(?<=[.!?])\s+/).map(clipFor).filter(Boolean);
+    const clips = (await Promise.all(names.map(n => loadClip(n).catch(() => null)))).filter(Boolean);
+    if (no !== sayNo) return;  // 그사이 다른 말을 시작했다
+    const rate = (VOICE_STYLES[state.settings.voiceStyle] || VOICE_STYLES.girl).rate;
+    let t = ctx.currentTime + 0.05;
+    clips.forEach(c => {
+      const src = ctx.createBufferSource();
+      src.buffer = c.buf; src.playbackRate.value = rate; src.connect(ctx.destination);
+      src.start(t, c.from, c.len); playing.push(src);
+      t += c.len / rate + 0.12;
+    });
+  } catch (e) { /* 소리를 낼 수 없는 기기 */ }
+}
+// 자주 쓰는 문장은 미리 받아 바로 나오게 하고, 인터넷이 끊겨도 쓸 수 있게 한다.
+async function preloadVoice() {
+  const names = Object.keys(VOICE_CLIPS).filter(k => !/ 스티커를 받았어요/.test(k)).map(k => VOICE_CLIPS[k]);
+  for (const n of names) { try { await fetch(`voice/${n}.mp3`); } catch (e) { return; } }
 }
 let actx = null;
+function audio() {
+  if (!actx) {
+    // 아이패드 무음 모드에서도 안내가 들리게 한다(지원하는 기기만).
+    try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch (e) { /* 지원하지 않는 기기 */ }
+    actx = new (window.AudioContext || window.webkitAudioContext)();
+  }
+  if (actx.state !== 'running') actx.resume().catch(() => { /* 화면을 누르면 다시 켜진다 */ });
+  return actx;
+}
+document.addEventListener('pointerup', () => { if (state.settings.voice) audio(); });
 function chime(big) {
   try {
-    actx = actx || new (window.AudioContext || window.webkitAudioContext)();
+    audio();
     const notes = big ? [523, 659, 784, 1047] : [659, 880];
     notes.forEach((f, i) => {
       const o = actx.createOscillator(), g = actx.createGain();
@@ -818,10 +855,9 @@ function renderSettings() {
     </div>
 
     <div class="panel"><h3>목소리</h3>
-      <p class="note">'향상됨'이나 '프리미엄'이 붙은 음성이 훨씬 자연스럽습니다. 목록에 없으면 아이패드 설정 → 손쉬운 사용 → 읽기 및 말하기 → 음성 → 한국어에서 '유나(향상됨)' 같은 음성을 내려받은 뒤 이 화면을 다시 여세요.</p>
+      <p class="note">미리 녹음해 둔 목소리라 모든 기기에서 똑같이 들립니다. 할 일 이름을 직접 바꾸거나 새로 넣으면 이름 대신 "다음 할 일을 해 보자!"라고 말합니다.</p>
       <div class="form-grid">
-        <label class="field">말투<select id="setVoiceStyle">${Object.entries(VOICE_STYLES).map(([k, v]) => `<option value="${k}" ${s.voiceStyle === k ? 'selected' : ''}>${v.label}</option>`).join('')}</select></label>
-        <label class="field">음성<select id="setVoiceName"></select></label>
+        <label class="field">목소리 나이<select id="setVoiceStyle">${Object.entries(VOICE_STYLES).map(([k, v]) => `<option value="${k}" ${s.voiceStyle === k ? 'selected' : ''}>${v.label}</option>`).join('')}</select></label>
       </div>
       <div class="btn-row" style="margin-top:12px"><button class="btn" id="testVoice" type="button">🔊 들어 보기</button></div>
     </div>
@@ -862,13 +898,6 @@ function renderSettings() {
       </div>
     </div>`;
   renderTaskList();
-  renderVoiceSelect();
-}
-function renderVoiceSelect() {
-  const sel = $('#setVoiceName'); if (!sel) return;
-  const vs = koVoices().sort((x, y) => voiceScore(y) - voiceScore(x));
-  sel.innerHTML = vs.length ? vs.map(v => `<option value="${esc(v.name)}" ${koVoice && koVoice.name === v.name ? 'selected' : ''}>${esc(v.name)}</option>`).join('')
-    : '<option value="">한국어 음성이 없어요</option>';
 }
 function renderTaskList() {
   $('#taskList').innerHTML = state.tasks.map((t, i) => `<div class="task-row" data-id="${esc(t.id)}">
@@ -894,8 +923,7 @@ ps.addEventListener('input', e => {
     const t = state.tasks.find(x => x.id === el.closest('.task-row').dataset.id); if (!t) return;
     t[el.dataset.f] = el.dataset.f === 'timer' ? Math.max(0, Math.min(60, Number(el.value) || 0)) : el.value;
   }
-  else if (el.id === 'setVoiceStyle') { state.settings.voiceStyle = el.value; save(); say('안녕! 오늘도 같이 준비해 보자!', true); return; }
-  else if (el.id === 'setVoiceName') { state.settings.voiceName = el.value; pickVoice(); save(); say('안녕! 오늘도 같이 준비해 보자!', true); return; }
+  else if (el.id === 'setVoiceStyle') { state.settings.voiceStyle = el.value; save(); say(VOICE_SAMPLE, true); return; }
   else if (el.id === 'setCity') {
     const c = CITIES.find(x => x[0] === el.value); if (c) { s.loc = { name: c[0], lat: c[1], lon: c[2] }; fetchWeather(true); }
   }
@@ -913,7 +941,7 @@ ps.addEventListener('click', e => {
     save(); renderTaskList(); return;
   }
   switch (b.id) {
-    case 'testVoice': say(`${state.settings.name ? state.settings.name + ', ' : ''}좋은 아침! 쉬하고 세수하고 양치하자!`, true); break;
+    case 'testVoice': say(VOICE_SAMPLE, true); break;
     case 'addTask': state.tasks.push({ id: uid(), emoji: '⭐', name: '새 할 일', timer: 0 }); save(); renderTaskList(); break;
     case 'useGeo':
       if (!navigator.geolocation) { toast('이 기기에서는 위치를 쓸 수 없어요.'); break; }
@@ -958,6 +986,7 @@ function importData(input) {
 renderKid();
 setInterval(tick, 1000);
 fetchWeather(false);
+setTimeout(preloadVoice, 3000);
 setInterval(() => fetchWeather(false), 10 * 60000);
 if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
   navigator.serviceWorker.register('sw.js').catch(() => { /* 오프라인 저장 없이 동작 */ });

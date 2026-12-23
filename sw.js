@@ -1,6 +1,6 @@
 // 앱 파일을 기기에 저장해 인터넷이 끊겨도 열리게 한다. 날씨 요청은 건드리지 않는다.
-const CACHE = 'deungwon-v12';
-const SHELL = ['./', 'index.html', 'style.css', 'app.js', 'manifest.webmanifest', 'icon.svg', 'icon-180.png'];
+const CACHE = 'deungwon-v13';
+const SHELL = ['./', 'index.html', 'style.css', 'voice.js', 'app.js', 'manifest.webmanifest', 'icon.svg', 'icon-180.png'];
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).then(() => self.skipWaiting()));
